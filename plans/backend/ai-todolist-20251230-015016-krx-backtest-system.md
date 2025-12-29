@@ -1,6 +1,6 @@
 # Korean Stock (KOSPI/KOSDAQ) Backtesting System - Implementation Plan
 
-> **Currently in progress**: TASK-117 (complete), TASK-118 (integration test)
+> **Currently in progress**: None (Phase 1 krx-market COMPLETE except TASK-102a optional)
 
 > **Created**: 2025-12-30 01:36:31 KST
 > **Machine**: darwin (macOS)

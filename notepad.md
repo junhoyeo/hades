@@ -1460,3 +1460,44 @@ Time taken: ~5 minutes
 - Comments with Korean holiday names are essential for magic number explanation
 
 Time taken: ~5 minutes
+
+[2025-12-30 06:24] - [TASK-117 & TASK-118] Complete Phase 1 with lib.rs exports and integration tests
+
+### DISCOVERED ISSUES
+- June 15, 2025 is a Sunday (not a trading day) - fixed test to use June 16, 2025
+
+### IMPLEMENTATION DECISIONS
+- TASK-117 was already complete from incremental exports during module development
+- Created comprehensive integration test in `crates/krx-market/tests/krx_rules_integration.rs`
+- 15 integration tests covering:
+  - Full order validation flow (tick alignment + price limits + fee calculation)
+  - Buy vs Sell fee asymmetry (tax only on sell)
+  - Order at exact upper/lower limits
+  - Order rejection outside limits
+  - Tick snapping for non-aligned prices
+  - Cross-tier price limit calculations
+  - Trading calendar integration (holidays, weekends, T+2 settlement)
+  - Trading phase detection
+  - Order type compatibility per phase
+  - KOSPI vs KOSDAQ fee comparison (same total 0.15% in 2025, different composition)
+  - Historical fee rates (pre-2023)
+  - Complete order validation workflow simulation
+
+### PROBLEMS FOR NEXT TASKS
+- Phase 1 (krx-market) is NOW COMPLETE except optional TASK-102a (tick table verification script)
+- Next: Phase 2 (krx-data) starting with TASK-201 (Symbol newtype)
+
+### VERIFICATION RESULTS
+- Ran: `cargo doc --package krx-market --no-deps` - SUCCESS (TASK-117)
+- Ran: `cargo test --package krx-market` - 394 tests passed:
+  - 266 unit tests
+  - 15 integration tests  
+  - 113 doc tests
+
+### LEARNINGS
+- Integration tests should use valid trading days (avoid weekends/holidays)
+- June 15, 2025 is Sunday - use June 16, 2025 for test dates
+- Integration tests serve as documentation for API usage patterns
+- Phase 1 complete: krx-market crate has all core Korean market rules
+
+Time taken: ~8 minutes
