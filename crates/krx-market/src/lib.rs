@@ -1,0 +1,20 @@
+//! Korean market rules: tick sizes, price limits, transaction fees, trading calendar, VI rules.
+//!
+//! Supports spot trading (현물 거래) only. No short selling (공매도) or margin trading (신용거래).
+
+pub mod calendar;
+pub mod fees;
+pub mod limits;
+pub mod market;
+pub mod tick;
+// pub mod vi;
+// pub mod error;
+
+pub use calendar::{TradingPhase, TradingSession};
+pub use fees::Side;
+pub use limits::{get_limit_pct_for_date, PriceLimits, ReferencePriceSource};
+pub use market::KoreaMarket;
+pub use tick::{
+    snap_to_tick, tick_size_krw, validate_tick_aligned, PriceRounding, TickError, TickTable,
+    TickTier,
+};
