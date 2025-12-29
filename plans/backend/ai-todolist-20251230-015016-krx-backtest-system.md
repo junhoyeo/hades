@@ -468,56 +468,14 @@
   - **Verification**: Order type matrix tested
   - **Parallelizable**: NO (depends on TASK-124)
 
-### 1.7 Short Selling Regime
+### 1.7 Module Integration & Public API
 
-> **CRITICAL**: Korea has implemented 4 major short selling bans since 2008.
-> See `docs/korea_short_selling_timeline.md` for full historical data.
-
-- [ ] **[TASK-126]** Define `ShortSellingRegime` struct in krx-market
-  - **File**: `crates/krx-market/src/short_selling.rs`
-  - **Definition**:
-    ```rust
-    struct ShortSellingRegime {
-      is_banned: bool,
-      scope: BanScope,  // All, FinancialsExempt, IndividualsOnly
-      reason: &'static str,
-      start_date: i32,  // YYYYMMDD
-      end_date: Option<i32>,
-    }
-    
-    enum BanScope { All, FinancialsExempt, IndividualsOnly }
-    
-    fn get_short_selling_regime(date: i32, market: KoreaMarket) -> ShortSellingRegime
-    ```
-  - **Verification**: Function returns correct regime for known ban dates
-  - **Parallelizable**: YES (independent)
-
-- [ ] **[TASK-127]** Implement short selling ban period data loader
-  - **File**: `crates/krx-market/src/short_selling.rs`
-  - **Data Source**: `docs/korea_short_selling_timeline.md`
-  - **Ban Periods**:
-    1. 2008-10-01 to 2009-05-31 (Global Financial Crisis)
-    2. 2011-08-10 to 2011-11-09 (EU Debt Crisis)
-    3. 2020-03-16 to 2021-05-02 (COVID-19)
-    4. 2023-11-06 to 2025-03-30 (Naked short crackdown)
-  - **Test Cases**:
-    - `is_short_banned(20200401, Kospi) == true`
-    - `is_short_banned(20220101, Kospi) == false`
-  - **Verification**: Both test cases pass
-  - **Parallelizable**: NO (depends on TASK-126)
-
-- [ ] **[TASK-128]** Implement `validate_short_selling(date: i32, market: KoreaMarket) -> Result<(), ShortError>`
-  - **File**: `crates/krx-market/src/short_selling.rs`
-  - **Usage**: Called before allowing short positions
-  - **Returns**: `Err(ShortError::Banned { date, reason })` during ban periods
-  - **Verification**: Returns error during ban periods, Ok during normal periods
-  - **Parallelizable**: NO (depends on TASK-127)
-
-### 1.8 Module Integration & Public API
-- [ ] **[TASK-117]** Create `crates/krx-market/src/lib.rs` with public re-exports: `pub mod market`, `pub mod tick`, `pub mod limits`, `pub mod fees`, `pub mod calendar`, `pub mod vi`, `pub mod short_selling`
+> **SCOPE DECISION**: This framework is **LONG-ONLY (현물 매수/매도)**.
+> Short selling is NOT supported. The `docs/korea_short_selling_timeline.md` is kept for reference only.
+- [ ] **[TASK-117]** Create `crates/krx-market/src/lib.rs` with public re-exports: `pub mod market`, `pub mod tick`, `pub mod limits`, `pub mod fees`, `pub mod calendar`, `pub mod vi`
   - **File**: `crates/krx-market/src/lib.rs`
   - **Verification**: `cargo doc --package krx-market` succeeds
-  - **Parallelizable**: NO (depends on all TASK-1xx including TASK-119-128)
+  - **Parallelizable**: NO (depends on all TASK-1xx)
 
 - [ ] **[TASK-118]** Add integration test `tests/krx_rules_integration.rs` testing full order validation flow: tick alignment + price limits + fee calculation
   - **File**: `crates/krx-market/tests/krx_rules_integration.rs`
@@ -1011,30 +969,28 @@
   - **Verification**: Results match sequential execution
   - **Parallelizable**: NO (depends on TASK-318)
 
-### 3.6 Cross-Sectional Backtest Engine
+### 3.6 Cross-Sectional Backtest Engine (Long-Only)
+
+> **SCOPE**: This engine is **LONG-ONLY (현물)**. No short selling support.
+
 - [ ] **[TASK-320]** Implement `CrossSectionalResult` struct: all metrics from `BacktestMetrics` + `daily_returns: Vec<f64>`, `num_trades: u32`
   - **File**: `crates/krx-backtest-core/src/cross_sectional.rs`
   - **Verification**: Struct compiles with PyO3 `#[pyclass]`
   - **Parallelizable**: YES (independent)
 
-- [ ] **[TASK-321]** Implement `run_cross_sectional_backtest(prices: &Array2<f64>, rankings: &Array2<f64>, long_pct: f64, short_pct: f64, config: CrossSectionalConfig) -> CrossSectionalResult`
+- [ ] **[TASK-321]** Implement `run_ranking_backtest(prices: &Array2<f64>, rankings: &Array2<f64>, long_pct: f64, config: CrossSectionalConfig) -> CrossSectionalResult`
   - **File**: `crates/krx-backtest-core/src/cross_sectional.rs`
-  - **Algorithm**:
-    1. For each timestamp t, select top `long_pct * n_assets` by ranking
-    2. Exit positions no longer in top set
-    3. Enter new positions for newly selected assets
-    4. Apply Korean market fees (asymmetric)
+  - **Algorithm** (long-only):
+    1. For each timestamp t, select top `long_pct * n_assets` by ranking (highest scores)
+    2. Exit positions no longer in top set (sell)
+    3. Enter new positions for newly selected assets (buy)
+    4. Apply Korean market fees (asymmetric: tax on sell only)
     5. Track portfolio value and returns
   - **Test Cases**:
     - Simple 2-asset, 5-day backtest with known outcome
-    - Long-only (short_pct=0) generates correct trades
+    - Top 10% selection with 100 assets selects exactly 10
   - **Verification**: Both test cases pass
   - **Parallelizable**: NO (depends on TASK-320, TASK-314, TASK-304-308)
-
-- [ ] **[TASK-322]** Implement `run_ranking_backtest(prices: &Array2<f64>, rankings: &Array2<f64>, long_pct: f64, config: CrossSectionalConfig) -> CrossSectionalResult` as convenience wrapper with `short_pct=0.0`
-  - **File**: `crates/krx-backtest-core/src/cross_sectional.rs`
-  - **Verification**: Returns same result as `run_cross_sectional_backtest` with `short_pct=0.0`
-  - **Parallelizable**: NO (depends on TASK-321)
 
 ### 3.7 Volatility Interruption & Trading State Integration
 
@@ -1083,18 +1039,7 @@
   - **Verification**: Both test cases pass
   - **Parallelizable**: NO (depends on TASK-321)
 
-### 3.9 Short Selling Integration
-
-- [ ] **[TASK-128a]** Integrate short selling checks in krx-backtest-core
-  - **File**: `crates/krx-backtest-core/src/execution.rs`
-  - **Logic**:
-    - Before short entry: check `is_short_allowed(date, market)` from krx-market
-    - If banned: return `ExecutionError::ShortBanned { date }`
-    - Add config flag: `strict_short_ban: bool` (default true)
-  - **Verification**: Short orders rejected during ban periods
-  - **Parallelizable**: NO (depends on TASK-127, Phase 3 foundation)
-
-### 3.10 PyO3 Bindings
+### 3.9 PyO3 Bindings
 - [ ] **[TASK-323]** Implement PyO3 module registration with `#[pymodule]` exposing all config structs, result structs, and backtest functions
   - **File**: `crates/krx-backtest-core/src/lib.rs`
   - **Verification**: `maturin develop` succeeds, module importable in Python
@@ -1192,8 +1137,8 @@
   - **Edge Fixture Pack** (included in same test):
     - `tests/fixtures/edge_cases/vi_trigger_day.csv` - Day with VI halt
     - `tests/fixtures/edge_cases/limit_hit_day.csv` - Day with limit up/down
-    - `tests/fixtures/edge_cases/short_ban_period.csv` - During 2020 ban
     - `tests/fixtures/edge_cases/stock_split.csv` - Before/after split
+    - `tests/fixtures/edge_cases/dividend_ex_date.csv` - Ex-dividend date handling
   - **Invariant Checks** (same as TASK-403):
     - No trades on non-trading days
     - All execution prices tick-aligned
@@ -1282,7 +1227,6 @@
     CalendarError { InvalidDate(i32), MissingCalendarYear(i32), WeekendNotHoliday }
     FeeError { NegativeNotional(i64), Overflow, InvalidRate(f64) }
     ViError { InvalidThreshold(f64), ExemptStock(Symbol) }
-    ShortError { Banned { date: i32, reason: &'static str } }
     ```
   - **krx-data/src/error.rs**:
     ```rust
@@ -1295,8 +1239,8 @@
   - **krx-backtest-core/src/error.rs**:
     ```rust
     ConfigError { InvalidPercent(f64), InvalidCash(i64), InvalidAnnualization(u32) }
-    PortfolioError { InsufficientCash { required: i64, available: i64 }, NegativeQuantity(i64), OverLeveraged(f64) }
-    ExecutionError { NotFillable { reason: String }, ViHalt { until: i64 }, ShortBanned { date: i32 }, NoLiquidity }
+    PortfolioError { InsufficientCash { required: i64, available: i64 }, NegativeQuantity(i64) }
+    ExecutionError { NotFillable { reason: String }, ViHalt { until: i64 }, NoLiquidity }
     EngineError { DimensionMismatch { prices: (usize, usize), signals: (usize, usize) }, NaNInInput { location: String } }
     ```
   - **Verification**: All errors implement `std::error::Error + Send + Sync`
@@ -1374,9 +1318,6 @@ Phase 1 (krx-market)                  Phase 2 (krx-data)              Phase 3 (k
     │                                      │           │   │
     │                                      │           │   └── TASK-122 (VI integration)
     │                                      │           │
-    ├── TASK-126 (ShortSellingRegime) ─────┼───────────┼── TASK-128a (short check in backtest)
-    │   └── TASK-127 (ban periods)         │           │
-    │       └── TASK-128 (validate_short)  │           │
     │                                      │           │
     └── TASK-117 ─► TASK-118               │           │
                                            │           │
@@ -1412,7 +1353,7 @@ Phase 1 (krx-market)                  Phase 2 (krx-data)              Phase 3 (k
                                                        │               │
                                                        ├── TASK-333 ◄──┤ (partial fills)
                                                        │               │
-                                                       └── TASK-322 ─► 323 ─► 324
+                                                        └── TASK-323 ─► 324
                                                                          │
 Phase 4 (Integration)                                                    │
     │                                                                    │
@@ -1441,13 +1382,15 @@ Phase 5 (Hardening)
 
 NEW CRITICAL DEPENDENCIES:
 ==========================
-VI System:       TASK-119 → 120 → [Phase 3: 121 → 122] → TASK-321
+VI System:       TASK-119 → 119a → 120 → [Phase 3: 121 → 122] → TASK-321
 Corporate Acts:  TASK-227 → 228 → 229 → TASK-205
                  TASK-230 → 231
                  TASK-232 → TASK-308
-Short Selling:   TASK-126 → 127 → 128 → [Phase 3: 128a] → TASK-321
 Trading Session: TASK-112 → 124 → 125
 Tax Rates:       TASK-109 (TaxSchedule) → 110 (correct 2025) → 111
+Tick Table:      TASK-102 → 102a (verification) → 103 → 104
+
+NOTE: Short selling is NOT supported (long-only 현물). See docs/korea_short_selling_timeline.md for reference only.
 ```
 
 ---
@@ -1457,18 +1400,20 @@ Tax Rates:       TASK-109 (TaxSchedule) → 110 (correct 2025) → 111
 | Phase | Tasks | Estimated Days | Parallelizable |
 |-------|-------|----------------|----------------|
 | Phase 0 | 5 | 0.5 | Partial |
-| Phase 1 | 30 | 5-7 | Partial |
+| Phase 1 | 27 | 4-6 | Partial |
 | Phase 2 | 31 | 6-8 | Partial |
-| Phase 3 | 29 | 6-8 | Partial |
+| Phase 3 | 27 | 5-7 | Partial |
 | Phase 4 | 13 | 3-5 | Partial |
 | Phase 5 | 6 | 2-3 | Yes |
-| **Total** | **114** | **26-33** | |
+| **Total** | **109** | **23-30** | |
 
 > **Revision History**:
-> - **Round 1**: Added VI system, corporate actions, short selling, transaction tax (89 → 108 tasks)
+> - **Round 1**: Added VI system, corporate actions, transaction tax (89 → 108 tasks)
 > - **Round 2**: Fixed tax rates (ADDITIVE model, 2025 KOSPI STT=0%), added tick verification, BacktestFidelity config, golden fixture provenance, KOSPI200 VI thresholds (108 → 114 tasks)
+> - **Round 3**: Removed short selling support (long-only 현물 framework) (114 → 109 tasks)
 > 
-> **Critical Fixes in Round 2**:
+> **Critical Design Decisions**:
+> - **Long-only (현물)**: No short selling support
 > - 2025 KOSPI transaction tax: 0.00% STT + 0.15% rural (NOT 0.08%!)
 > - Tick table made data-driven with verification script
 > - Golden fixtures require documented provenance
@@ -1478,16 +1423,17 @@ Tax Rates:       TASK-109 (TaxSchedule) → 110 (correct 2025) → 111
 
 ## Success Criteria
 
-1. **Functional**: All 114 tasks completed with passing tests
+1. **Functional**: All 109 tasks completed with passing tests
 2. **Performance**: Cross-sectional backtest (100 assets × 2500 days) < 50ms
 3. **Correctness**: Metrics match vibequant reference implementation within 0.01% tolerance
-4. **Korean Market Compliance**: All tick sizes, price limits, taxes, VI rules, and short selling bans correctly applied
+4. **Korean Market Compliance**: All tick sizes, price limits, taxes, and VI rules correctly applied
 5. **Tax Accuracy**: 2025 rates verified (KOSPI: 0% STT + 0.15% rural, KOSDAQ: 0.15% STT + 0% rural)
 6. **Corporate Actions**: All splits, dividends, and delistings handled correctly
-7. **Documentation**: All public APIs documented with examples
-8. **Testing**: Property-based tests pass 1000+ cases, fuzz tests run without crashes
-9. **Golden Fixtures**: All test fixtures have documented provenance
-10. **CI/CD**: All checks pass on every commit
+7. **Long-Only**: Framework only supports 현물 (spot) buy/sell, no short selling
+8. **Documentation**: All public APIs documented with examples
+9. **Testing**: Property-based tests pass 1000+ cases, fuzz tests run without crashes
+10. **Golden Fixtures**: All test fixtures have documented provenance
+11. **CI/CD**: All checks pass on every commit
 
 ---
 
@@ -1502,6 +1448,6 @@ Tax Rates:       TASK-109 (TaxSchedule) → 110 (correct 2025) → 111
 | Vibequant API changes | Pin reference commit hash |
 | VI rule complexity | Comprehensive tests with edge cases (TASK-119-122) |
 | Corporate action data gaps | Use multiple data sources, validate with golden fixtures |
-| Short selling regime changes | Load from config file, check `docs/korea_short_selling_timeline.md` |
+| Short selling not supported | Framework is long-only (현물). See `docs/korea_short_selling_timeline.md` for reference |
 | Transaction tax rate errors | Use dated TaxSchedule with verified 2025 rates (TASK-110) |
 | Test data quality | Create golden fixtures with known good outputs (TASK-403-404) |
