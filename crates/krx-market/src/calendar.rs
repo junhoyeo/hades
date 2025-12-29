@@ -14,6 +14,7 @@
 //! Note: There's a 10-minute gap between ClosingAuction (ends at 930) and AfterHours (starts at 940).
 
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 
 /// KRX Trading Phase.
 ///
@@ -354,9 +355,456 @@ impl Default for TradingSession {
     }
 }
 
+/// KRX Trading Calendar.
+///
+/// Manages holidays and special trading days for the Korean Exchange.
+/// This struct tracks:
+/// - **Holidays**: Days when the market is completely closed (공휴일)
+/// - **Half Days**: Days with shortened trading hours (단축거래일)
+///
+/// Dates are stored in YYYYMMDD integer format (e.g., 20250101 for January 1, 2025).
+///
+/// # Examples
+///
+/// ```
+/// use krx_market::calendar::{KrxCalendar, TradingSession};
+///
+/// let mut calendar = KrxCalendar::new();
+///
+/// // Add New Year's Day as a holiday
+/// calendar.add_holiday(20250101);
+///
+/// // Add a half-day before a holiday
+/// calendar.add_half_day(20251224, TradingSession::half_day());
+///
+/// assert!(calendar.is_holiday(20250101));
+/// assert!(calendar.is_half_day(20251224));
+/// ```
+#[derive(Clone, Debug, Default)]
+pub struct KrxCalendar {
+    /// Set of holiday dates in YYYYMMDD format.
+    ///
+    /// On these days, the market is completely closed.
+    /// Examples: 신정 (New Year), 설날 (Lunar New Year), 추석 (Chuseok), etc.
+    pub holidays: HashSet<i32>,
+
+    /// Map of half-day dates to their special trading sessions.
+    ///
+    /// On these days, the market closes early (typically 13:00 instead of 15:30).
+    /// Usually occurs before major holidays.
+    pub half_days: HashMap<i32, TradingSession>,
+}
+
+impl KrxCalendar {
+    /// Creates a new empty KRX calendar.
+    ///
+    /// The calendar starts with no holidays or half-days defined.
+    /// Use [`add_holiday`](Self::add_holiday) and [`add_half_day`](Self::add_half_day)
+    /// to populate the calendar.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use krx_market::calendar::KrxCalendar;
+    ///
+    /// let calendar = KrxCalendar::new();
+    /// assert!(calendar.holidays.is_empty());
+    /// assert!(calendar.half_days.is_empty());
+    /// ```
+    #[inline]
+    pub fn new() -> Self {
+        Self {
+            holidays: HashSet::new(),
+            half_days: HashMap::new(),
+        }
+    }
+
+    /// Adds a holiday to the calendar.
+    ///
+    /// On holidays, the KRX market is completely closed with no trading.
+    ///
+    /// # Arguments
+    ///
+    /// * `date` - Date in YYYYMMDD format (e.g., 20250101 for January 1, 2025)
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use krx_market::calendar::KrxCalendar;
+    ///
+    /// let mut calendar = KrxCalendar::new();
+    ///
+    /// // Add Korean holidays for 2025
+    /// calendar.add_holiday(20250101);  // 신정 (New Year's Day)
+    /// calendar.add_holiday(20250128);  // 설날 연휴
+    /// calendar.add_holiday(20250129);  // 설날 (Lunar New Year)
+    /// calendar.add_holiday(20250130);  // 설날 연휴
+    ///
+    /// assert_eq!(calendar.holidays.len(), 4);
+    /// assert!(calendar.is_holiday(20250129));
+    /// ```
+    #[inline]
+    pub fn add_holiday(&mut self, date: i32) {
+        self.holidays.insert(date);
+    }
+
+    /// Adds a half-day trading session to the calendar.
+    ///
+    /// On half-days, the market operates with shortened hours, typically closing at 13:00.
+    /// This usually occurs on the day before major holidays.
+    ///
+    /// # Arguments
+    ///
+    /// * `date` - Date in YYYYMMDD format
+    /// * `session` - The trading session configuration for this half-day
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use krx_market::calendar::{KrxCalendar, TradingSession, TradingPhase};
+    ///
+    /// let mut calendar = KrxCalendar::new();
+    ///
+    /// // Add Christmas Eve as a half-day
+    /// calendar.add_half_day(20251224, TradingSession::half_day());
+    ///
+    /// assert!(calendar.is_half_day(20251224));
+    ///
+    /// // Get the session for the half-day
+    /// let session = calendar.get_session(20251224);
+    /// assert_eq!(session.phases().len(), 4); // No AfterHours on half days
+    /// ```
+    #[inline]
+    pub fn add_half_day(&mut self, date: i32, session: TradingSession) {
+        self.half_days.insert(date, session);
+    }
+
+    /// Checks if a date is a holiday.
+    ///
+    /// # Arguments
+    ///
+    /// * `date` - Date in YYYYMMDD format
+    ///
+    /// # Returns
+    ///
+    /// `true` if the date is a holiday (market closed), `false` otherwise.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use krx_market::calendar::KrxCalendar;
+    ///
+    /// let mut calendar = KrxCalendar::new();
+    /// calendar.add_holiday(20250101);
+    ///
+    /// assert!(calendar.is_holiday(20250101));
+    /// assert!(!calendar.is_holiday(20250102));
+    /// ```
+    #[inline]
+    pub fn is_holiday(&self, date: i32) -> bool {
+        self.holidays.contains(&date)
+    }
+
+    /// Checks if a date is a half-day trading session.
+    ///
+    /// # Arguments
+    ///
+    /// * `date` - Date in YYYYMMDD format
+    ///
+    /// # Returns
+    ///
+    /// `true` if the date has a special half-day session, `false` otherwise.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use krx_market::calendar::{KrxCalendar, TradingSession};
+    ///
+    /// let mut calendar = KrxCalendar::new();
+    /// calendar.add_half_day(20251224, TradingSession::half_day());
+    ///
+    /// assert!(calendar.is_half_day(20251224));
+    /// assert!(!calendar.is_half_day(20251225));
+    /// ```
+    #[inline]
+    pub fn is_half_day(&self, date: i32) -> bool {
+        self.half_days.contains_key(&date)
+    }
+
+    /// Gets the trading session for a specific date.
+    ///
+    /// Returns the half-day session if one is defined for the date,
+    /// otherwise returns the standard trading session.
+    ///
+    /// Note: This does not check if the date is a holiday.
+    /// Use [`is_holiday`](Self::is_holiday) first to check if trading is possible.
+    ///
+    /// # Arguments
+    ///
+    /// * `date` - Date in YYYYMMDD format
+    ///
+    /// # Returns
+    ///
+    /// The trading session for the date (either half-day or standard).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use krx_market::calendar::{KrxCalendar, TradingSession};
+    ///
+    /// let mut calendar = KrxCalendar::new();
+    /// calendar.add_half_day(20251224, TradingSession::half_day());
+    ///
+    /// // Half-day session
+    /// let session = calendar.get_session(20251224);
+    /// assert_eq!(session.phases().len(), 4);
+    ///
+    /// // Standard session
+    /// let session = calendar.get_session(20251225);
+    /// assert_eq!(session.phases().len(), 5);
+    /// ```
+    pub fn get_session(&self, date: i32) -> TradingSession {
+        self.half_days
+            .get(&date)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Removes a holiday from the calendar.
+    ///
+    /// # Arguments
+    ///
+    /// * `date` - Date in YYYYMMDD format
+    ///
+    /// # Returns
+    ///
+    /// `true` if the holiday was present and removed, `false` if it wasn't present.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use krx_market::calendar::KrxCalendar;
+    ///
+    /// let mut calendar = KrxCalendar::new();
+    /// calendar.add_holiday(20250101);
+    ///
+    /// assert!(calendar.remove_holiday(20250101));
+    /// assert!(!calendar.is_holiday(20250101));
+    /// assert!(!calendar.remove_holiday(20250101)); // Already removed
+    /// ```
+    #[inline]
+    pub fn remove_holiday(&mut self, date: i32) -> bool {
+        self.holidays.remove(&date)
+    }
+
+    /// Removes a half-day from the calendar.
+    ///
+    /// # Arguments
+    ///
+    /// * `date` - Date in YYYYMMDD format
+    ///
+    /// # Returns
+    ///
+    /// The removed `TradingSession` if present, `None` otherwise.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use krx_market::calendar::{KrxCalendar, TradingSession};
+    ///
+    /// let mut calendar = KrxCalendar::new();
+    /// calendar.add_half_day(20251224, TradingSession::half_day());
+    ///
+    /// let removed = calendar.remove_half_day(20251224);
+    /// assert!(removed.is_some());
+    /// assert!(!calendar.is_half_day(20251224));
+    /// ```
+    #[inline]
+    pub fn remove_half_day(&mut self, date: i32) -> Option<TradingSession> {
+        self.half_days.remove(&date)
+    }
+
+    /// Returns the number of holidays in the calendar.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use krx_market::calendar::KrxCalendar;
+    ///
+    /// let mut calendar = KrxCalendar::new();
+    /// calendar.add_holiday(20250101);
+    /// calendar.add_holiday(20250301);
+    ///
+    /// assert_eq!(calendar.holiday_count(), 2);
+    /// ```
+    #[inline]
+    pub fn holiday_count(&self) -> usize {
+        self.holidays.len()
+    }
+
+    /// Returns the number of half-days in the calendar.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use krx_market::calendar::{KrxCalendar, TradingSession};
+    ///
+    /// let mut calendar = KrxCalendar::new();
+    /// calendar.add_half_day(20251224, TradingSession::half_day());
+    ///
+    /// assert_eq!(calendar.half_day_count(), 1);
+    /// ```
+    #[inline]
+    pub fn half_day_count(&self) -> usize {
+        self.half_days.len()
+    }
+
+    /// Clears all holidays and half-days from the calendar.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use krx_market::calendar::{KrxCalendar, TradingSession};
+    ///
+    /// let mut calendar = KrxCalendar::new();
+    /// calendar.add_holiday(20250101);
+    /// calendar.add_half_day(20251224, TradingSession::half_day());
+    ///
+    /// calendar.clear();
+    ///
+    /// assert!(calendar.holidays.is_empty());
+    /// assert!(calendar.half_days.is_empty());
+    /// ```
+    pub fn clear(&mut self) {
+        self.holidays.clear();
+        self.half_days.clear();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_krx_calendar_new_is_empty() {
+        let calendar = KrxCalendar::new();
+        assert!(calendar.holidays.is_empty());
+        assert!(calendar.half_days.is_empty());
+    }
+
+    #[test]
+    fn test_krx_calendar_default_is_empty() {
+        let calendar = KrxCalendar::default();
+        assert!(calendar.holidays.is_empty());
+        assert!(calendar.half_days.is_empty());
+    }
+
+    #[test]
+    fn test_krx_calendar_add_holiday() {
+        let mut calendar = KrxCalendar::new();
+        
+        calendar.add_holiday(20250101);
+        assert!(calendar.is_holiday(20250101));
+        assert!(!calendar.is_holiday(20250102));
+        
+        calendar.add_holiday(20250129);
+        assert!(calendar.is_holiday(20250129));
+        assert_eq!(calendar.holiday_count(), 2);
+    }
+
+    #[test]
+    fn test_krx_calendar_add_half_day() {
+        let mut calendar = KrxCalendar::new();
+        let session = TradingSession::half_day();
+        
+        calendar.add_half_day(20251224, session);
+        assert!(calendar.is_half_day(20251224));
+        assert!(!calendar.is_half_day(20251225));
+        assert_eq!(calendar.half_day_count(), 1);
+    }
+
+    #[test]
+    fn test_krx_calendar_get_session_half_day() {
+        let mut calendar = KrxCalendar::new();
+        calendar.add_half_day(20251224, TradingSession::half_day());
+        
+        let session = calendar.get_session(20251224);
+        assert_eq!(session.phases().len(), 4);
+    }
+
+    #[test]
+    fn test_krx_calendar_get_session_standard() {
+        let calendar = KrxCalendar::new();
+        let session = calendar.get_session(20250102);
+        assert_eq!(session.phases().len(), 5);
+    }
+
+    #[test]
+    fn test_krx_calendar_remove_holiday() {
+        let mut calendar = KrxCalendar::new();
+        calendar.add_holiday(20250101);
+        
+        assert!(calendar.remove_holiday(20250101));
+        assert!(!calendar.is_holiday(20250101));
+        assert!(!calendar.remove_holiday(20250101));
+    }
+
+    #[test]
+    fn test_krx_calendar_remove_half_day() {
+        let mut calendar = KrxCalendar::new();
+        calendar.add_half_day(20251224, TradingSession::half_day());
+        
+        let removed = calendar.remove_half_day(20251224);
+        assert!(removed.is_some());
+        assert!(!calendar.is_half_day(20251224));
+        assert!(calendar.remove_half_day(20251224).is_none());
+    }
+
+    #[test]
+    fn test_krx_calendar_clear() {
+        let mut calendar = KrxCalendar::new();
+        calendar.add_holiday(20250101);
+        calendar.add_holiday(20250301);
+        calendar.add_half_day(20251224, TradingSession::half_day());
+        
+        assert_eq!(calendar.holiday_count(), 2);
+        assert_eq!(calendar.half_day_count(), 1);
+        
+        calendar.clear();
+        
+        assert!(calendar.holidays.is_empty());
+        assert!(calendar.half_days.is_empty());
+    }
+
+    #[test]
+    fn test_krx_calendar_clone() {
+        let mut calendar = KrxCalendar::new();
+        calendar.add_holiday(20250101);
+        calendar.add_half_day(20251224, TradingSession::half_day());
+        
+        let cloned = calendar.clone();
+        assert!(cloned.is_holiday(20250101));
+        assert!(cloned.is_half_day(20251224));
+    }
+
+    #[test]
+    fn test_krx_calendar_duplicate_holiday() {
+        let mut calendar = KrxCalendar::new();
+        calendar.add_holiday(20250101);
+        calendar.add_holiday(20250101);
+        assert_eq!(calendar.holiday_count(), 1);
+    }
+
+    #[test]
+    fn test_krx_calendar_overwrite_half_day() {
+        let mut calendar = KrxCalendar::new();
+        calendar.add_half_day(20251224, TradingSession::half_day());
+        calendar.add_half_day(20251224, TradingSession::default());
+        
+        let session = calendar.get_session(20251224);
+        assert_eq!(session.phases().len(), 5);
+        assert_eq!(calendar.half_day_count(), 1);
+    }
 
     #[test]
     fn test_trading_phase_times() {
