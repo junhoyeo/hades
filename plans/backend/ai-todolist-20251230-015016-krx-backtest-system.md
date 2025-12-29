@@ -23,22 +23,22 @@
 ## Phase 0: Project Setup & Workspace Configuration
 
 ### 0.1 Workspace Initialization
-- [ ] **[TASK-001]** Update root `Cargo.toml` to workspace format with members: `tossinvest`, `krx-market`, `krx-data`, `krx-backtest-core`
+- [x] **[TASK-001]** Update root `Cargo.toml` to workspace format with members: `tossinvest`, `krx-market`, `krx-data`, `krx-backtest-core`
   - **File**: `Cargo.toml`
   - **Verification**: `cargo check` succeeds with empty crates
   - **Parallelizable**: NO (foundational)
 
-- [ ] **[TASK-002]** Create `crates/krx-market/Cargo.toml` with dependencies: `thiserror`, `chrono`, `rust_decimal`, `serde`
+- [x] **[TASK-002]** Create `crates/krx-market/Cargo.toml` with dependencies: `thiserror`, `chrono`, `rust_decimal`, `serde`
   - **File**: `crates/krx-market/Cargo.toml`
   - **Verification**: File exists with correct dependencies
   - **Parallelizable**: YES (with TASK-003, TASK-004)
 
-- [ ] **[TASK-003]** Create `crates/krx-data/Cargo.toml` with dependencies: `thiserror`, `chrono`, `async-trait`, `tokio`, `parquet`, `arrow`
+- [x] **[TASK-003]** Create `crates/krx-data/Cargo.toml` with dependencies: `thiserror`, `chrono`, `async-trait`, `tokio`, `parquet`, `arrow`
   - **File**: `crates/krx-data/Cargo.toml`
   - **Verification**: File exists with correct dependencies
   - **Parallelizable**: YES (with TASK-002, TASK-004)
 
-- [ ] **[TASK-004]** Create `crates/krx-backtest-core/Cargo.toml` with dependencies: `pyo3`, `numpy`, `ndarray`, `rayon`, `thiserror`
+- [x] **[TASK-004]** Create `crates/krx-backtest-core/Cargo.toml` with dependencies: `pyo3`, `numpy`, `ndarray`, `rayon`, `thiserror`
   - **File**: `crates/krx-backtest-core/Cargo.toml`
   - **Verification**: File exists with correct dependencies
   - **Parallelizable**: YES (with TASK-002, TASK-003)
