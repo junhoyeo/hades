@@ -1168,9 +1168,11 @@ dependencies = [
  "arrow",
  "async-trait",
  "chrono",
+ "csv",
  "parquet",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror",
  "tokio",
 ]
