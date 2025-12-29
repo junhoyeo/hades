@@ -1,0 +1,12 @@
+[package]
+name = "krx-data"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+tokio.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
+async-trait = "0.1"
+parquet = "54"
+arrow = "54"

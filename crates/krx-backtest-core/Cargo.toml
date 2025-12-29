@@ -1,0 +1,17 @@
+[package]
+name = "krx-backtest-core"
+version.workspace = true
+edition.workspace = true
+description = "High-performance backtesting engine for Korean stocks (KOSPI/KOSDAQ) with Python bindings"
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pyo3 = { version = "0.23", features = ["extension-module"] }
+numpy = "0.23"
+ndarray = "0.16"
+rayon = "1.10"
+thiserror.workspace = true

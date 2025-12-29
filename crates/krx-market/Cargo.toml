@@ -1,0 +1,12 @@
+[package]
+name = "krx-market"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Korean market rules: tick sizes, price limits, transaction fees, trading calendar, VI rules"
+
+[dependencies]
+thiserror.workspace = true
+chrono.workspace = true
+rust_decimal.workspace = true
+serde.workspace = true
