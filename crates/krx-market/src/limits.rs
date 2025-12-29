@@ -16,7 +16,7 @@
 //! # Examples
 //!
 //! ```
-//! use krx_market::limits::PriceLimits;
+//! use krx_market::limits::{PriceLimits, calculate_daily_limits, validate_within_limits, LimitError};
 //!
 //! // Create price limits for a stock with reference price 100,000 KRW and ±30% limit
 //! let limits = PriceLimits::new(70_000, 130_000);
@@ -25,7 +25,69 @@
 //! assert_eq!(limits.upper(), 130_000);
 //! assert!(limits.contains(100_000));
 //! assert!(!limits.contains(65_000)); // Below lower limit
+//!
+//! // Or calculate limits automatically with tick-aligned snapping
+//! let calculated = calculate_daily_limits(100_000, 0.30);
+//! assert_eq!(calculated.lower(), 70_000);
+//! assert_eq!(calculated.upper(), 130_000);
+//!
+//! // Validate prices against limits
+//! assert!(validate_within_limits(100_000, &limits).is_ok());
+//! assert!(matches!(
+//!     validate_within_limits(69_000, &limits),
+//!     Err(LimitError::BelowLowerLimit { .. })
+//! ));
 //! ```
+
+use thiserror::Error;
+
+/// Errors that can occur when validating prices against price limits.
+///
+/// These errors indicate that a price is outside the allowed trading range
+/// for a given trading day. The KRX will reject orders with prices outside
+/// the daily limits.
+///
+/// # Examples
+///
+/// ```
+/// use krx_market::limits::{PriceLimits, validate_within_limits, LimitError};
+///
+/// let limits = PriceLimits::new(70_000, 130_000);
+///
+/// // Price below lower limit
+/// let result = validate_within_limits(69_000, &limits);
+/// assert!(matches!(result, Err(LimitError::BelowLowerLimit { price: 69_000, lower: 70_000 })));
+///
+/// // Price above upper limit
+/// let result = validate_within_limits(131_000, &limits);
+/// assert!(matches!(result, Err(LimitError::AboveUpperLimit { price: 131_000, upper: 130_000 })));
+/// ```
+#[derive(Error, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LimitError {
+    /// Price is below the lower price limit (하한가 미달).
+    ///
+    /// This error occurs when an order price is below the minimum allowed price
+    /// for the trading day. Such orders would be rejected by the exchange.
+    #[error("price {price} is below lower limit {lower}")]
+    BelowLowerLimit {
+        /// The price that was validated.
+        price: i64,
+        /// The lower price limit (하한가).
+        lower: i64,
+    },
+
+    /// Price is above the upper price limit (상한가 초과).
+    ///
+    /// This error occurs when an order price exceeds the maximum allowed price
+    /// for the trading day. Such orders would be rejected by the exchange.
+    #[error("price {price} is above upper limit {upper}")]
+    AboveUpperLimit {
+        /// The price that was validated.
+        price: i64,
+        /// The upper price limit (상한가).
+        upper: i64,
+    },
+}
 
 /// Price limits for a trading day (가격제한폭).
 ///
@@ -173,6 +235,123 @@ impl std::fmt::Display for PriceLimits {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "[{} ~ {}]", self.lower, self.upper)
     }
+}
+
+use crate::tick::{snap_to_tick, PriceRounding};
+
+/// Calculates the daily price limits (가격제한폭) for a stock.
+///
+/// This function computes the lower (하한가) and upper (상한가) price limits
+/// based on a reference price and limit percentage. The calculated limits are
+/// then snapped to valid tick boundaries:
+/// - Lower limit is snapped UP to ensure it's tradeable (conservative bound)
+/// - Upper limit is snapped DOWN to ensure it's tradeable (conservative bound)
+///
+/// # Arguments
+///
+/// * `reference_price` - The reference price in KRW (typically previous close)
+/// * `limit_pct` - The limit percentage as a decimal (e.g., 0.30 for ±30%)
+///
+/// # Returns
+///
+/// A `PriceLimits` struct with tick-aligned lower and upper bounds.
+///
+/// # Note on Cross-Tier Snapping
+///
+/// The tick size used for snapping is determined by the TARGET price (raw limit),
+/// not the reference price. This is important when the limits cross tick tier
+/// boundaries. For example:
+/// - Reference price 50,000 KRW (tick=100)
+/// - Lower limit 35,000 KRW will use tick=50 (not 100)
+/// - Upper limit 65,000 KRW will use tick=100
+///
+/// # Examples
+///
+/// ```
+/// use krx_market::limits::calculate_daily_limits;
+///
+/// // Standard case: reference=100,000, ±30%
+/// let limits = calculate_daily_limits(100_000, 0.30);
+/// assert_eq!(limits.lower(), 70_000);
+/// assert_eq!(limits.upper(), 130_000);
+///
+/// // Cross-tier case: reference=53,000, ±30%
+/// let limits = calculate_daily_limits(53_000, 0.30);
+/// assert_eq!(limits.lower(), 37_100);
+/// assert_eq!(limits.upper(), 68_900);
+///
+/// // Using historical ±15% limit
+/// let limits = calculate_daily_limits(100_000, 0.15);
+/// assert_eq!(limits.lower(), 85_000);
+/// assert_eq!(limits.upper(), 115_000);
+/// ```
+#[inline]
+pub fn calculate_daily_limits(reference_price: i64, limit_pct: f64) -> PriceLimits {
+    let raw_lower = (reference_price as f64 * (1.0 - limit_pct)).round() as i64;
+    let raw_upper = (reference_price as f64 * (1.0 + limit_pct)).round() as i64;
+
+    let snapped_lower = snap_to_tick(raw_lower, PriceRounding::Up);
+    let snapped_upper = snap_to_tick(raw_upper, PriceRounding::Down);
+
+    PriceLimits::new(snapped_lower, snapped_upper)
+}
+
+/// Validates that a price is within the allowed trading limits.
+///
+/// This function checks whether a given price falls within the lower and upper
+/// price limits (inclusive). Orders with prices outside the limits would be
+/// rejected by the KRX exchange.
+///
+/// # Arguments
+///
+/// * `price` - The price to validate in KRW
+/// * `limits` - The price limits for the trading day
+///
+/// # Returns
+///
+/// * `Ok(())` - If the price is within the limits (lower <= price <= upper)
+/// * `Err(LimitError::BelowLowerLimit)` - If the price is below the lower limit
+/// * `Err(LimitError::AboveUpperLimit)` - If the price is above the upper limit
+///
+/// # Examples
+///
+/// ```
+/// use krx_market::limits::{PriceLimits, validate_within_limits, LimitError};
+///
+/// let limits = PriceLimits::new(70_000, 130_000);
+///
+/// // Price within limits
+/// assert!(validate_within_limits(100_000, &limits).is_ok());
+/// assert!(validate_within_limits(70_000, &limits).is_ok());  // At lower bound
+/// assert!(validate_within_limits(130_000, &limits).is_ok()); // At upper bound
+///
+/// // Price below lower limit
+/// assert!(matches!(
+///     validate_within_limits(69_000, &limits),
+///     Err(LimitError::BelowLowerLimit { price: 69_000, lower: 70_000 })
+/// ));
+///
+/// // Price above upper limit
+/// assert!(matches!(
+///     validate_within_limits(131_000, &limits),
+///     Err(LimitError::AboveUpperLimit { price: 131_000, upper: 130_000 })
+/// ));
+/// ```
+#[inline]
+pub fn validate_within_limits(price: i64, limits: &PriceLimits) -> Result<(), LimitError> {
+    if price < limits.lower {
+        return Err(LimitError::BelowLowerLimit {
+            price,
+            lower: limits.lower,
+        });
+    }
+    if price > limits.upper {
+        return Err(LimitError::AboveUpperLimit {
+            price,
+            upper: limits.upper,
+        });
+    }
+    Ok(())
 }
 
 /// Returns the price limit percentage for a given date (YYYYMMDD format).
@@ -690,5 +869,109 @@ mod tests {
             ),
             "AdjustedForCA(factor=0.5)"
         );
+    }
+
+    #[test]
+    fn test_calculate_daily_limits_standard_case() {
+        let limits = calculate_daily_limits(100_000, 0.30);
+        assert_eq!(limits.lower(), 70_000);
+        assert_eq!(limits.upper(), 130_000);
+    }
+
+    #[test]
+    fn test_calculate_daily_limits_tick_aligned() {
+        let limits = calculate_daily_limits(53_000, 0.30);
+        assert_eq!(limits.lower(), 37_100);
+        assert_eq!(limits.upper(), 68_900);
+    }
+
+    #[test]
+    fn test_calculate_daily_limits_cross_tier_snapping() {
+        let limits = calculate_daily_limits(50_000, 0.30);
+        assert_eq!(limits.lower(), 35_000);
+        assert_eq!(limits.upper(), 65_000);
+    }
+
+    // ==========================================================================
+    // TASK-107: validate_within_limits tests
+    // ==========================================================================
+
+    #[test]
+    fn test_validate_within_limits_ok() {
+        let limits = PriceLimits::new(70_000, 130_000);
+        assert!(validate_within_limits(100_000, &limits).is_ok());
+    }
+
+    #[test]
+    fn test_validate_within_limits_below_lower() {
+        let limits = PriceLimits::new(70_000, 130_000);
+        let result = validate_within_limits(69_000, &limits);
+        assert!(matches!(
+            result,
+            Err(LimitError::BelowLowerLimit {
+                price: 69_000,
+                lower: 70_000
+            })
+        ));
+    }
+
+    #[test]
+    fn test_validate_within_limits_above_upper() {
+        let limits = PriceLimits::new(70_000, 130_000);
+        let result = validate_within_limits(131_000, &limits);
+        assert!(matches!(
+            result,
+            Err(LimitError::AboveUpperLimit {
+                price: 131_000,
+                upper: 130_000
+            })
+        ));
+    }
+
+    #[test]
+    fn test_validate_within_limits_at_boundaries() {
+        let limits = PriceLimits::new(70_000, 130_000);
+        assert!(validate_within_limits(70_000, &limits).is_ok());
+        assert!(validate_within_limits(130_000, &limits).is_ok());
+    }
+
+    #[test]
+    fn test_limit_error_display() {
+        let below_err = LimitError::BelowLowerLimit {
+            price: 69_000,
+            lower: 70_000,
+        };
+        assert_eq!(
+            format!("{}", below_err),
+            "price 69000 is below lower limit 70000"
+        );
+
+        let above_err = LimitError::AboveUpperLimit {
+            price: 131_000,
+            upper: 130_000,
+        };
+        assert_eq!(
+            format!("{}", above_err),
+            "price 131000 is above upper limit 130000"
+        );
+    }
+
+    #[test]
+    fn test_limit_error_derive_traits() {
+        let err = LimitError::BelowLowerLimit {
+            price: 69_000,
+            lower: 70_000,
+        };
+
+        let cloned = err.clone();
+        assert_eq!(err, cloned);
+
+        let copied = err;
+        assert_eq!(err, copied);
+
+        let debug_str = format!("{:?}", err);
+        assert!(debug_str.contains("BelowLowerLimit"));
+        assert!(debug_str.contains("69000"));
+        assert!(debug_str.contains("70000"));
     }
 }
