@@ -5,11 +5,188 @@
 //!
 //! # Components
 //! - Securities Transaction Tax (STT): Charged on sell orders only
-//! - Agricultural/Rural Tax: Additional tax on KOSPI sells only
+//! - Agricultural/Rural Tax: Additional tax on KOSPI sells only (ADDITIVE, not multiplier!)
 //! - Brokerage Commission: Charged on both buy and sell orders
+//!
+//! # Tax Model
+//!
+//! The Korean transaction tax uses an **ADDITIVE model**:
+//! - Total tax = STT + Rural Tax (NOT STT × (1 + rural_rate))
+//! - Rural tax is a separate line item on KOSPI sells
+//! - KOSDAQ has no rural tax
+//!
+//! # Historical Tax Rates
+//!
+//! | Period | Market | STT Rate | Rural Tax | Total |
+//! |--------|--------|----------|-----------|-------|
+//! | Pre-2023 | KOSPI | 0.10% | 0.15% | 0.25% |
+//! | Pre-2023 | KOSDAQ | 0.25% | 0.00% | 0.25% |
+//! | 2023-2024 | KOSPI | 0.05% | 0.15% | 0.20% |
+//! | 2023-2024 | KOSDAQ | 0.20% | 0.00% | 0.20% |
+//! | 2025 | KOSPI | 0.00% | 0.15% | 0.15% |
+//! | 2025 | KOSDAQ | 0.15% | 0.00% | 0.15% |
+//! | 2026+ | KOSPI | 0.05% | 0.15% | 0.20% |
+//! | 2026+ | KOSDAQ | 0.15% | 0.00% | 0.15% |
 
+use crate::market::KoreaMarket;
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use thiserror::Error;
+
+#[derive(Error, Debug, Clone, PartialEq)]
+pub enum FeeError {
+    #[error("negative notional value: {0}")]
+    NegativeNotional(i64),
+
+    #[error("no tax schedule found for date {date} and market {market:?}")]
+    NoScheduleFound { date: i32, market: KoreaMarket },
+
+    #[error("invalid tax rate: {0} (must be 0.0 to 1.0)")]
+    InvalidRate(String),
+
+    #[error("fee calculation overflow")]
+    Overflow,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TaxSchedule {
+    pub effective_from: i32,
+    pub effective_to: i32,
+    pub market: KoreaMarket,
+    pub stt_rate: f64,
+    pub rural_tax_rate: f64,
+}
+
+impl TaxSchedule {
+    #[inline]
+    pub fn new(
+        effective_from: i32,
+        effective_to: i32,
+        market: KoreaMarket,
+        stt_rate: f64,
+        rural_tax_rate: f64,
+    ) -> Self {
+        Self {
+            effective_from,
+            effective_to,
+            market,
+            stt_rate,
+            rural_tax_rate,
+        }
+    }
+
+    #[inline]
+    pub fn contains_date(&self, date: i32) -> bool {
+        date >= self.effective_from && date <= self.effective_to
+    }
+
+    #[inline]
+    pub fn matches(&self, date: i32, market: KoreaMarket) -> bool {
+        self.market == market && self.contains_date(date)
+    }
+
+    #[inline]
+    pub fn to_rates(&self) -> TaxRates {
+        TaxRates {
+            stt_rate: self.stt_rate,
+            rural_tax_rate: self.rural_tax_rate,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Default, Serialize, Deserialize)]
+pub struct TaxRates {
+    pub stt_rate: f64,
+    pub rural_tax_rate: f64,
+}
+
+impl TaxRates {
+    #[inline]
+    pub const fn new(stt_rate: f64, rural_tax_rate: f64) -> Self {
+        Self {
+            stt_rate,
+            rural_tax_rate,
+        }
+    }
+
+    #[inline]
+    pub fn total_rate(&self) -> f64 {
+        self.stt_rate + self.rural_tax_rate
+    }
+}
+
+impl fmt::Display for TaxRates {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "STT: {:.2}%, Rural: {:.2}%, Total: {:.2}%",
+            self.stt_rate * 100.0,
+            self.rural_tax_rate * 100.0,
+            self.total_rate() * 100.0
+        )
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct KoreanTransactionCostModel {
+    pub commission_bps: f64,
+    pub tax_schedules: Vec<TaxSchedule>,
+    pub min_commission_krw: i64,
+}
+
+impl KoreanTransactionCostModel {
+    pub fn new(commission_bps: f64, min_commission_krw: i64) -> Self {
+        Self {
+            commission_bps,
+            tax_schedules: Self::default_tax_schedules(),
+            min_commission_krw,
+        }
+    }
+
+    pub fn with_schedules(mut self, schedules: Vec<TaxSchedule>) -> Self {
+        self.tax_schedules = schedules;
+        self
+    }
+
+    pub fn get_tax_rates_for_date(
+        &self,
+        date: i32,
+        market: KoreaMarket,
+    ) -> Result<TaxRates, FeeError> {
+        self.tax_schedules
+            .iter()
+            .find(|s| s.matches(date, market))
+            .map(|s| s.to_rates())
+            .ok_or(FeeError::NoScheduleFound { date, market })
+    }
+
+    fn default_tax_schedules() -> Vec<TaxSchedule> {
+        vec![
+            // Pre-2023: KOSPI (stt=0.10%, rural=0.15%)
+            TaxSchedule::new(20050101, 20221231, KoreaMarket::Kospi, 0.0010, 0.0015),
+            // Pre-2023: KOSDAQ (stt=0.25%, rural=0%)
+            TaxSchedule::new(20050101, 20221231, KoreaMarket::Kosdaq, 0.0025, 0.0000),
+            // 2023-2024: KOSPI (stt=0.05%, rural=0.15%)
+            TaxSchedule::new(20230101, 20241231, KoreaMarket::Kospi, 0.0005, 0.0015),
+            // 2023-2024: KOSDAQ (stt=0.20%, rural=0%)
+            TaxSchedule::new(20230101, 20241231, KoreaMarket::Kosdaq, 0.0020, 0.0000),
+            // 2025: KOSPI (stt=0.00%, rural=0.15%) - STT eliminated!
+            TaxSchedule::new(20250101, 20251231, KoreaMarket::Kospi, 0.0000, 0.0015),
+            // 2025: KOSDAQ (stt=0.15%, rural=0%)
+            TaxSchedule::new(20250101, 20251231, KoreaMarket::Kosdaq, 0.0015, 0.0000),
+            // 2026+: KOSPI (stt=0.05%, rural=0.15%) - STT returns
+            TaxSchedule::new(20260101, 99991231, KoreaMarket::Kospi, 0.0005, 0.0015),
+            // 2026+: KOSDAQ (stt=0.15%, rural=0%)
+            TaxSchedule::new(20260101, 99991231, KoreaMarket::Kosdaq, 0.0015, 0.0000),
+        ]
+    }
+}
+
+impl Default for KoreanTransactionCostModel {
+    fn default() -> Self {
+        Self::new(5.0, 0)
+    }
+}
 
 /// Trading side for order execution.
 ///
@@ -186,5 +363,163 @@ mod tests {
         assert_eq!(Side::Buy.opposite(), Side::Sell);
         assert_eq!(Side::Sell.opposite(), Side::Buy);
         assert_eq!(Side::Buy.opposite().opposite(), Side::Buy);
+    }
+
+    #[test]
+    fn test_tax_rates_total_rate_additive() {
+        let rates = TaxRates::new(0.0010, 0.0015);
+        assert!((rates.total_rate() - 0.0025).abs() < 1e-10);
+
+        let rates_no_rural = TaxRates::new(0.0025, 0.0000);
+        assert!((rates_no_rural.total_rate() - 0.0025).abs() < 1e-10);
+
+        let rates_zero_stt = TaxRates::new(0.0000, 0.0015);
+        assert!((rates_zero_stt.total_rate() - 0.0015).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_tax_rates_display() {
+        let rates = TaxRates::new(0.0010, 0.0015);
+        let display = format!("{}", rates);
+        assert!(display.contains("STT: 0.10%"));
+        assert!(display.contains("Rural: 0.15%"));
+        assert!(display.contains("Total: 0.25%"));
+    }
+
+    #[test]
+    fn test_tax_schedule_matches() {
+        let schedule = TaxSchedule::new(20230101, 20241231, KoreaMarket::Kospi, 0.0005, 0.0015);
+
+        assert!(schedule.matches(20230101, KoreaMarket::Kospi));
+        assert!(schedule.matches(20240615, KoreaMarket::Kospi));
+        assert!(schedule.matches(20241231, KoreaMarket::Kospi));
+
+        assert!(!schedule.matches(20221231, KoreaMarket::Kospi));
+        assert!(!schedule.matches(20250101, KoreaMarket::Kospi));
+        assert!(!schedule.matches(20230601, KoreaMarket::Kosdaq));
+    }
+
+    #[test]
+    fn test_pre_2023_kospi_rates() {
+        let model = KoreanTransactionCostModel::default();
+        let rates = model.get_tax_rates_for_date(20220101, KoreaMarket::Kospi).unwrap();
+
+        assert!((rates.stt_rate - 0.0010).abs() < 1e-10);
+        assert!((rates.rural_tax_rate - 0.0015).abs() < 1e-10);
+        assert!((rates.total_rate() - 0.0025).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_pre_2023_kosdaq_rates() {
+        let model = KoreanTransactionCostModel::default();
+        let rates = model.get_tax_rates_for_date(20220101, KoreaMarket::Kosdaq).unwrap();
+
+        assert!((rates.stt_rate - 0.0025).abs() < 1e-10);
+        assert!((rates.rural_tax_rate - 0.0000).abs() < 1e-10);
+        assert!((rates.total_rate() - 0.0025).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_2023_2024_kospi_rates() {
+        let model = KoreanTransactionCostModel::default();
+        let rates = model.get_tax_rates_for_date(20230615, KoreaMarket::Kospi).unwrap();
+
+        assert!((rates.stt_rate - 0.0005).abs() < 1e-10);
+        assert!((rates.rural_tax_rate - 0.0015).abs() < 1e-10);
+        assert!((rates.total_rate() - 0.0020).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_2023_2024_kosdaq_rates() {
+        let model = KoreanTransactionCostModel::default();
+        let rates = model.get_tax_rates_for_date(20240101, KoreaMarket::Kosdaq).unwrap();
+
+        assert!((rates.stt_rate - 0.0020).abs() < 1e-10);
+        assert!((rates.rural_tax_rate - 0.0000).abs() < 1e-10);
+        assert!((rates.total_rate() - 0.0020).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_2025_kospi_stt_eliminated() {
+        let model = KoreanTransactionCostModel::default();
+        let rates = model.get_tax_rates_for_date(20250615, KoreaMarket::Kospi).unwrap();
+
+        assert!((rates.stt_rate - 0.0000).abs() < 1e-10);
+        assert!((rates.rural_tax_rate - 0.0015).abs() < 1e-10);
+        assert!((rates.total_rate() - 0.0015).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_2025_kosdaq_rates() {
+        let model = KoreanTransactionCostModel::default();
+        let rates = model.get_tax_rates_for_date(20250615, KoreaMarket::Kosdaq).unwrap();
+
+        assert!((rates.stt_rate - 0.0015).abs() < 1e-10);
+        assert!((rates.rural_tax_rate - 0.0000).abs() < 1e-10);
+        assert!((rates.total_rate() - 0.0015).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_2026_kospi_stt_returns() {
+        let model = KoreanTransactionCostModel::default();
+        let rates = model.get_tax_rates_for_date(20260101, KoreaMarket::Kospi).unwrap();
+
+        assert!((rates.stt_rate - 0.0005).abs() < 1e-10);
+        assert!((rates.rural_tax_rate - 0.0015).abs() < 1e-10);
+        assert!((rates.total_rate() - 0.0020).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_2026_kosdaq_rates() {
+        let model = KoreanTransactionCostModel::default();
+        let rates = model.get_tax_rates_for_date(20260101, KoreaMarket::Kosdaq).unwrap();
+
+        assert!((rates.stt_rate - 0.0015).abs() < 1e-10);
+        assert!((rates.rural_tax_rate - 0.0000).abs() < 1e-10);
+        assert!((rates.total_rate() - 0.0015).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_far_future_rates() {
+        let model = KoreanTransactionCostModel::default();
+        let rates = model.get_tax_rates_for_date(20501231, KoreaMarket::Kospi).unwrap();
+        assert!((rates.total_rate() - 0.0020).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_date_before_2005_no_schedule() {
+        let model = KoreanTransactionCostModel::default();
+        let result = model.get_tax_rates_for_date(20040101, KoreaMarket::Kospi);
+        assert!(result.is_err());
+        assert!(matches!(result.unwrap_err(), FeeError::NoScheduleFound { .. }));
+    }
+
+    #[test]
+    fn test_fee_error_display() {
+        let err = FeeError::NoScheduleFound {
+            date: 20000101,
+            market: KoreaMarket::Kospi,
+        };
+        let msg = format!("{}", err);
+        assert!(msg.contains("20000101"));
+        assert!(msg.contains("Kospi"));
+    }
+
+    #[test]
+    fn test_model_with_custom_schedules() {
+        let custom_schedule = TaxSchedule::new(20200101, 20201231, KoreaMarket::Kospi, 0.0001, 0.0002);
+        let model = KoreanTransactionCostModel::new(10.0, 1000)
+            .with_schedules(vec![custom_schedule]);
+
+        let rates = model.get_tax_rates_for_date(20200601, KoreaMarket::Kospi).unwrap();
+        assert!((rates.stt_rate - 0.0001).abs() < 1e-10);
+        assert!((rates.rural_tax_rate - 0.0002).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_model_default_commission() {
+        let model = KoreanTransactionCostModel::default();
+        assert!((model.commission_bps - 5.0).abs() < 1e-10);
+        assert_eq!(model.min_commission_krw, 0);
     }
 }
