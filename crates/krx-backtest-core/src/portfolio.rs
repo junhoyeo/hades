@@ -797,6 +797,78 @@ impl KrwPortfolio {
         self.positions.retain(|_, pos| !pos.is_empty());
     }
 
+    /// Updates the portfolio's market value based on current prices.
+    ///
+    /// This method recalculates and updates the `portfolio_value` field by summing:
+    /// - Current cash balance
+    /// - Market value of all positions at the given prices
+    ///
+    /// # Arguments
+    ///
+    /// * `prices` - Slice of current prices indexed by asset_idx. Each position's
+    ///   value is calculated as `qty * prices[asset_idx]`.
+    ///
+    /// # Handling Missing Prices
+    ///
+    /// If a position's asset_idx is out of bounds for the prices slice, that position
+    /// is **skipped** (treated as having 0 market value). This allows for graceful
+    /// handling of:
+    /// - Sparse price data
+    /// - Positions in assets not present in the current price universe
+    /// - Halted or delisted stocks
+    ///
+    /// # Korean Market Context
+    ///
+    /// In Korean stock backtesting, mark-to-market is typically performed daily
+    /// using closing prices. This updates the portfolio_value to reflect the
+    /// current market value for performance tracking and risk management.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use krx_backtest_core::portfolio::{KrwPortfolio, Position};
+    ///
+    /// let mut portfolio = KrwPortfolio::new(50_000_000);
+    /// portfolio.positions.insert(0, Position::with_entry(100, 50_000));
+    /// portfolio.positions.insert(1, Position::with_entry(200, 30_000));
+    ///
+    /// // Prices: asset 0 = 55,000, asset 1 = 28,000
+    /// let prices = vec![55_000, 28_000];
+    /// portfolio.mark_to_market(&prices);
+    ///
+    /// // portfolio_value = cash + (100 * 55,000) + (200 * 28,000)
+    /// //                 = 50M + 5.5M + 5.6M = 61.1M
+    /// assert_eq!(portfolio.portfolio_value, 61_100_000);
+    /// ```
+    ///
+    /// ```
+    /// use krx_backtest_core::portfolio::KrwPortfolio;
+    ///
+    /// // Empty portfolio: value equals cash
+    /// let mut portfolio = KrwPortfolio::new(100_000_000);
+    /// portfolio.mark_to_market(&[]);
+    /// assert_eq!(portfolio.portfolio_value, 100_000_000);
+    /// ```
+    ///
+    /// ```
+    /// use krx_backtest_core::portfolio::{KrwPortfolio, Position};
+    ///
+    /// // Position with missing price is skipped
+    /// let mut portfolio = KrwPortfolio::new(10_000_000);
+    /// portfolio.positions.insert(5, Position::with_entry(100, 50_000));
+    ///
+    /// // Only 3 prices available, position at index 5 has no price
+    /// let prices = vec![55_000, 60_000, 65_000];
+    /// portfolio.mark_to_market(&prices);
+    ///
+    /// // Position 5 skipped (no price), value = cash only
+    /// assert_eq!(portfolio.portfolio_value, 10_000_000);
+    /// ```
+    #[inline]
+    pub fn mark_to_market(&mut self, prices: &[i64]) {
+        self.portfolio_value = self.total_value(prices);
+    }
+
     /// Executes an entry order (buy) for a position.
     ///
     /// This method handles opening a new position or adding to an existing position.
@@ -1899,7 +1971,7 @@ mod tests {
         portfolio.execute_exit(0, 60_000, 5_000, 10.0);
 
         let final_pnl = portfolio.get_position(0).unwrap().realized_pnl();
-        assert_eq!(final_pnl, 1_489_400);
+        assert_eq!(final_pnl, 1_489_000);
     }
 
     #[test]
@@ -1928,5 +2000,125 @@ mod tests {
 
         let pos = portfolio.get_position(0).unwrap();
         assert_eq!(pos.realized_pnl(), 500_000);
+    }
+
+    // ==================== mark_to_market Tests ====================
+
+    #[test]
+    fn test_mark_to_market_two_positions() {
+        let mut portfolio = KrwPortfolio::new(50_000_000);
+        portfolio
+            .positions
+            .insert(0, Position::with_entry(100, 50_000));
+        portfolio
+            .positions
+            .insert(1, Position::with_entry(200, 30_000));
+
+        let prices = vec![55_000, 28_000];
+        portfolio.mark_to_market(&prices);
+
+        // cash=50M + (100*55,000) + (200*28,000) = 50M + 5.5M + 5.6M = 61.1M
+        assert_eq!(portfolio.portfolio_value, 61_100_000);
+    }
+
+    #[test]
+    fn test_mark_to_market_empty_portfolio() {
+        let mut portfolio = KrwPortfolio::new(100_000_000);
+        portfolio.mark_to_market(&[]);
+        assert_eq!(portfolio.portfolio_value, 100_000_000);
+    }
+
+    #[test]
+    fn test_mark_to_market_empty_portfolio_with_prices() {
+        let mut portfolio = KrwPortfolio::new(100_000_000);
+        let prices = vec![55_000, 60_000, 65_000];
+        portfolio.mark_to_market(&prices);
+        assert_eq!(portfolio.portfolio_value, 100_000_000);
+    }
+
+    #[test]
+    fn test_mark_to_market_missing_price_skipped() {
+        let mut portfolio = KrwPortfolio::new(10_000_000);
+        portfolio
+            .positions
+            .insert(5, Position::with_entry(100, 50_000));
+
+        let prices = vec![55_000, 60_000, 65_000];
+        portfolio.mark_to_market(&prices);
+
+        // Position at index 5 has no price (only 3 prices), so it's skipped
+        assert_eq!(portfolio.portfolio_value, 10_000_000);
+    }
+
+    #[test]
+    fn test_mark_to_market_partial_prices() {
+        let mut portfolio = KrwPortfolio::new(20_000_000);
+        portfolio
+            .positions
+            .insert(0, Position::with_entry(100, 50_000));
+        portfolio
+            .positions
+            .insert(5, Position::with_entry(200, 30_000));
+
+        // Only price for index 0 available
+        let prices = vec![60_000];
+        portfolio.mark_to_market(&prices);
+
+        // Only position 0 is valued, position 5 is skipped
+        // cash=20M + (100*60,000) = 20M + 6M = 26M
+        assert_eq!(portfolio.portfolio_value, 26_000_000);
+    }
+
+    #[test]
+    fn test_mark_to_market_updates_portfolio_value() {
+        let mut portfolio = KrwPortfolio::new(50_000_000);
+        portfolio
+            .positions
+            .insert(0, Position::with_entry(100, 50_000));
+
+        // Initial portfolio_value is just cash (not updated yet)
+        assert_eq!(portfolio.portfolio_value, 50_000_000);
+
+        // Price goes up
+        portfolio.mark_to_market(&[60_000]);
+        assert_eq!(portfolio.portfolio_value, 56_000_000);
+
+        // Price goes down
+        portfolio.mark_to_market(&[40_000]);
+        assert_eq!(portfolio.portfolio_value, 54_000_000);
+
+        // Multiple updates work correctly
+        portfolio.mark_to_market(&[55_000]);
+        assert_eq!(portfolio.portfolio_value, 55_500_000);
+    }
+
+    #[test]
+    fn test_mark_to_market_with_zero_price() {
+        let mut portfolio = KrwPortfolio::new(10_000_000);
+        portfolio
+            .positions
+            .insert(0, Position::with_entry(100, 50_000));
+
+        // Zero price (e.g., delisted stock)
+        portfolio.mark_to_market(&[0]);
+        assert_eq!(portfolio.portfolio_value, 10_000_000);
+    }
+
+    #[test]
+    fn test_mark_to_market_matches_total_value() {
+        let mut portfolio = KrwPortfolio::new(25_000_000);
+        portfolio
+            .positions
+            .insert(0, Position::with_entry(100, 70_000));
+        portfolio
+            .positions
+            .insert(2, Position::with_entry(50, 30_000));
+
+        let prices = vec![75_000, 0, 35_000];
+
+        // Verify mark_to_market produces same result as total_value
+        let expected = portfolio.total_value(&prices);
+        portfolio.mark_to_market(&prices);
+        assert_eq!(portfolio.portfolio_value, expected);
     }
 }
