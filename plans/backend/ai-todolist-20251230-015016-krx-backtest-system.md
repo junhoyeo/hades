@@ -470,8 +470,12 @@
 
 ### 1.7 Module Integration & Public API
 
-> **SCOPE DECISION**: This framework is **LONG-ONLY (현물 매수/매도)**.
-> Short selling is NOT supported. The `docs/korea_short_selling_timeline.md` is kept for reference only.
+> **SCOPE DECISION**: This framework supports **현물 거래 (Spot Trading)** only.
+> - **매수 (Buy)**: Purchase shares with cash → open position
+> - **매도 (Sell)**: Sell shares you own → close position
+> - **NOT supported**: 공매도 (short selling), 신용거래 (margin trading)
+> 
+> The `docs/korea_short_selling_timeline.md` is kept for historical reference only.
 - [ ] **[TASK-117]** Create `crates/krx-market/src/lib.rs` with public re-exports: `pub mod market`, `pub mod tick`, `pub mod limits`, `pub mod fees`, `pub mod calendar`, `pub mod vi`
   - **File**: `crates/krx-market/src/lib.rs`
   - **Verification**: `cargo doc --package krx-market` succeeds
@@ -969,9 +973,11 @@
   - **Verification**: Results match sequential execution
   - **Parallelizable**: NO (depends on TASK-318)
 
-### 3.6 Cross-Sectional Backtest Engine (Long-Only)
+### 3.6 Cross-Sectional Backtest Engine (현물 Spot)
 
-> **SCOPE**: This engine is **LONG-ONLY (현물)**. No short selling support.
+> **SCOPE**: This engine supports **현물 거래 (spot trading)** only.
+> - Buy to open position (매수) → Sell to close position (매도)
+> - No short selling (공매도), no margin (신용거래)
 
 - [ ] **[TASK-320]** Implement `CrossSectionalResult` struct: all metrics from `BacktestMetrics` + `daily_returns: Vec<f64>`, `num_trades: u32`
   - **File**: `crates/krx-backtest-core/src/cross_sectional.rs`
@@ -980,11 +986,11 @@
 
 - [ ] **[TASK-321]** Implement `run_ranking_backtest(prices: &Array2<f64>, rankings: &Array2<f64>, long_pct: f64, config: CrossSectionalConfig) -> CrossSectionalResult`
   - **File**: `crates/krx-backtest-core/src/cross_sectional.rs`
-  - **Algorithm** (long-only):
+  - **Algorithm** (현물 spot trading):
     1. For each timestamp t, select top `long_pct * n_assets` by ranking (highest scores)
-    2. Exit positions no longer in top set (sell)
-    3. Enter new positions for newly selected assets (buy)
-    4. Apply Korean market fees (asymmetric: tax on sell only)
+    2. 매도 (Sell): Exit positions no longer in top set
+    3. 매수 (Buy): Enter new positions for newly selected assets
+    4. Apply Korean market fees (asymmetric: 거래세 on sell only)
     5. Track portfolio value and returns
   - **Test Cases**:
     - Simple 2-asset, 5-day backtest with known outcome
@@ -1390,7 +1396,7 @@ Trading Session: TASK-112 → 124 → 125
 Tax Rates:       TASK-109 (TaxSchedule) → 110 (correct 2025) → 111
 Tick Table:      TASK-102 → 102a (verification) → 103 → 104
 
-NOTE: Short selling is NOT supported (long-only 현물). See docs/korea_short_selling_timeline.md for reference only.
+NOTE: 현물 거래 (spot trading) only - 매수 (buy) then 매도 (sell). No 공매도 (short selling).
 ```
 
 ---
@@ -1410,10 +1416,10 @@ NOTE: Short selling is NOT supported (long-only 현물). See docs/korea_short_se
 > **Revision History**:
 > - **Round 1**: Added VI system, corporate actions, transaction tax (89 → 108 tasks)
 > - **Round 2**: Fixed tax rates (ADDITIVE model, 2025 KOSPI STT=0%), added tick verification, BacktestFidelity config, golden fixture provenance, KOSPI200 VI thresholds (108 → 114 tasks)
-> - **Round 3**: Removed short selling support (long-only 현물 framework) (114 → 109 tasks)
+> - **Round 3**: Scoped to 현물 거래 (spot trading) only, removed 공매도 (114 → 109 tasks)
 > 
 > **Critical Design Decisions**:
-> - **Long-only (현물)**: No short selling support
+> - **현물 거래 (Spot Trading)**: 매수 (buy) → 매도 (sell) only. No 공매도 (short selling), no 신용거래 (margin)
 > - 2025 KOSPI transaction tax: 0.00% STT + 0.15% rural (NOT 0.08%!)
 > - Tick table made data-driven with verification script
 > - Golden fixtures require documented provenance
@@ -1429,7 +1435,7 @@ NOTE: Short selling is NOT supported (long-only 현물). See docs/korea_short_se
 4. **Korean Market Compliance**: All tick sizes, price limits, taxes, and VI rules correctly applied
 5. **Tax Accuracy**: 2025 rates verified (KOSPI: 0% STT + 0.15% rural, KOSDAQ: 0.15% STT + 0% rural)
 6. **Corporate Actions**: All splits, dividends, and delistings handled correctly
-7. **Long-Only**: Framework only supports 현물 (spot) buy/sell, no short selling
+7. **현물 거래 (Spot)**: Framework only supports 매수 (buy) → 매도 (sell), no 공매도/신용거래
 8. **Documentation**: All public APIs documented with examples
 9. **Testing**: Property-based tests pass 1000+ cases, fuzz tests run without crashes
 10. **Golden Fixtures**: All test fixtures have documented provenance
@@ -1448,6 +1454,6 @@ NOTE: Short selling is NOT supported (long-only 현물). See docs/korea_short_se
 | Vibequant API changes | Pin reference commit hash |
 | VI rule complexity | Comprehensive tests with edge cases (TASK-119-122) |
 | Corporate action data gaps | Use multiple data sources, validate with golden fixtures |
-| Short selling not supported | Framework is long-only (현물). See `docs/korea_short_selling_timeline.md` for reference |
+| 공매도 not supported | 현물 거래 (spot) only. See `docs/korea_short_selling_timeline.md` for reference |
 | Transaction tax rate errors | Use dated TaxSchedule with verified 2025 rates (TASK-110) |
 | Test data quality | Create golden fixtures with known good outputs (TASK-403-404) |
