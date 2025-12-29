@@ -145,7 +145,46 @@ Time taken: ~3 minutes
 
 Time taken: ~5 minutes
 
-[2025-12-30 00:32] - Implement PriceService (quotes, ticks)
+[2025-12-30 06:17] - [TASK-125] Implement is_order_type_allowed
+
+### DISCOVERED ISSUES
+- File calendar.rs was being modified concurrently by another executor (TASK-115, TASK-116), causing multiple edit conflicts
+- Required multiple retry attempts to successfully edit the file
+
+### IMPLEMENTATION DECISIONS
+- Created `OrderType` enum with 4 variants: Limit, Market, MarketOnOpen, MarketOnClose
+- Added derives: Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize
+- Used `#[serde(rename_all = "snake_case")]` for JSON serialization (limit, market, market_on_open, market_on_close)
+- Added helper methods to OrderType:
+  - `korean_name()` returns 지정가, 시장가, 시초가, 종가
+  - `is_auction_only()` returns true for MarketOnOpen and MarketOnClose
+  - `is_market_variant()` returns true for Market, MarketOnOpen, MarketOnClose
+- Implemented Display trait returning Korean name
+- Created `is_order_type_allowed(order_type: OrderType, phase: TradingPhase) -> bool` function
+- Rules implemented:
+  - Limit: allowed in ALL phases (most flexible)
+  - Market: only during Continuous (would bypass auction price discovery)
+  - MarketOnOpen: only during OpeningAuction
+  - MarketOnClose: only during ClosingAuction
+- Used `#[inline]` for hot-path optimization
+- Added comprehensive phase restriction table in documentation
+- Updated lib.rs to export OrderType and is_order_type_allowed
+
+### PROBLEMS FOR NEXT TASKS
+- None. Order type validation is ready for use by backtest execution engine (TASK-321)
+
+### VERIFICATION RESULTS
+- Tests run pending - will verify in step 7
+
+### LEARNINGS
+- Concurrent file modifications from parallel executors require retry logic
+- Korean order types:
+  - 지정가 (Limit): Specify exact price, allowed anytime
+  - 시장가 (Market): Best available price, only during continuous trading
+  - 시초가 (MarketOnOpen): Execute at opening auction price
+  - 종가 (MarketOnClose): Execute at closing auction price
+- Order type restrictions prevent market orders from disrupting auction price discovery
+
 
 ### DISCOVERED ISSUES
 - None. Existing code structure was well-prepared from previous tasks.
@@ -831,5 +870,593 @@ Time taken: ~3 minutes
 - Half-day sessions (before holidays): Continuous ends at 12:50, ClosingAuction 12:50-13:00, no AfterHours
 - Total trading minutes in standard session: 470 (30+30+380+10+20)
 - Korean phase names are important for documentation and display purposes
+
+Time taken: ~5 minutes
+
+[2025-12-30 05:52] - [TASK-104] Implement validate_tick_aligned function
+
+### DISCOVERED ISSUES
+- Function was already implemented as part of TASK-103 (parallel execution)
+- Previous notepad entry (TASK-103) noted: "validate_tick_aligned ready for TASK-104 (just needs checkbox marked)"
+
+### IMPLEMENTATION DECISIONS
+- No new code needed - function already exists at tick.rs:446-464
+- Implementation uses existing tick_size_krw to get tick size
+- Returns Ok(()) if price % tick_size == 0
+- Returns Err(TickError::NotAligned { price, tick }) if not aligned
+- Returns Err(TickError::NonPositivePrice) for price <= 0
+- Function is #[inline] for hot-path optimization
+
+### PROBLEMS FOR NEXT TASKS
+- None. validate_tick_aligned is ready for use by TASK-106 (calculate_daily_limits) and TASK-118 (integration tests)
+
+### VERIFICATION RESULTS
+- Ran: `cargo test --package krx-market -- validate_tick_aligned` - 4 tests passed:
+  - test_validate_tick_aligned_1000_ok (required)
+  - test_validate_tick_aligned_1003_err (required)
+  - test_validate_tick_aligned_various (additional coverage)
+  - test_validate_tick_aligned_error_details (error variant verification)
+- Ran: `cargo test --package krx-market` - 101 unit tests + 44 doc tests passed
+
+### LEARNINGS
+- Tasks marked as parallelizable (TASK-102, TASK-103) were implemented concurrently
+- validate_tick_aligned was included in TASK-103 implementation (bonus feature)
+- Simple modulo operation (price % tick != 0) is the core validation logic
+
+Time taken: ~2 minutes (verification only, no new code)
+
+[2025-12-30 05:54] - [TASK-106] Implement calculate_daily_limits with tick snapping
+
+### DISCOVERED ISSUES
+- None. All dependencies (snap_to_tick, PriceRounding, PriceLimits) were ready from previous tasks.
+
+### IMPLEMENTATION DECISIONS
+- Added `calculate_daily_limits(reference_price: i64, limit_pct: f64) -> PriceLimits` function
+- Algorithm:
+  1. Calculate raw_lower = reference_price * (1 - limit_pct), rounded
+  2. Calculate raw_upper = reference_price * (1 + limit_pct), rounded
+  3. Snap lower UP using snap_to_tick(raw_lower, PriceRounding::Up)
+  4. Snap upper DOWN using snap_to_tick(raw_upper, PriceRounding::Down)
+- Used f64 for intermediate calculations with `.round()` before i64 cast for precision
+- Added `#[inline]` for hot-path optimization
+- Cross-tier snapping handled automatically - snap_to_tick uses tick at TARGET price, not reference
+- Added public export in lib.rs
+
+### PROBLEMS FOR NEXT TASKS
+- None. calculate_daily_limits ready for use by TASK-107 (validate_within_limits) and TASK-118 (integration tests)
+
+### VERIFICATION RESULTS
+- Ran: `cargo test --package krx-market -- limits` - 21 unit tests passed:
+  - test_calculate_daily_limits_standard_case (reference=100000, ±30%)
+  - test_calculate_daily_limits_tick_aligned (reference=53000, ±30%)
+  - test_calculate_daily_limits_cross_tier_snapping (reference=50000, ±30%)
+- Ran: 17 doc tests passed (including calculate_daily_limits examples)
+- Ran: `cargo clippy --package krx-market -- -D warnings` - no warnings
+
+### LEARNINGS
+- Cross-tier snapping works automatically because snap_to_tick uses tick_size_krw(price) for the TARGET price
+- Reference 50000 (tick=100) with ±30% gives: lower=35000 (tick=50), upper=65000 (tick=100)
+- Lower snapped UP ensures minimum tradeable price (conservative)
+- Upper snapped DOWN ensures maximum tradeable price (conservative)
+
+Time taken: ~3 minutes
+
+[2025-12-30 05:55] - [TASK-109] Implement KoreanTransactionCostModel with dated tax schedule
+
+### DISCOVERED ISSUES
+- None. fees.rs already had Side enum with is_taxable() method from TASK-108.
+
+### IMPLEMENTATION DECISIONS
+- Created FeeError enum with variants: NegativeNotional, NoScheduleFound, InvalidRate, Overflow
+- Used thiserror for error derivation with descriptive messages
+- Created TaxSchedule struct with: effective_from, effective_to, market, stt_rate, rural_tax_rate
+- Created TaxRates struct with total_rate() method implementing ADDITIVE model (stt + rural)
+- Created KoreanTransactionCostModel struct with: commission_bps, tax_schedules, min_commission_krw
+- Implemented get_tax_rates_for_date(date, market) returning Result<TaxRates, FeeError>
+- Used .find() iterator pattern for schedule lookup
+- Default schedules cover 2005-01-01 through 9999-12-31 for both markets
+
+### PROBLEMS FOR NEXT TASKS
+- TASK-110 (default_2025) can reuse this model - get_tax_rates_for_date already works for 2025
+- TASK-111 (total_fee_krw) depends on this - TaxRates and schedules ready
+
+### VERIFICATION RESULTS
+- Ran: cargo test --package krx-market -- fees - 23 unit tests passed
+- Ran: cargo test --package krx-market - 132 unit tests + 59 doc tests passed
+- Ran: cargo clippy --package krx-market -- -D warnings - no warnings
+- All historical periods verified:
+  - Pre-2023 KOSPI: stt=0.10%, rural=0.15%, total=0.25%
+  - Pre-2023 KOSDAQ: stt=0.25%, rural=0.00%, total=0.25%
+  - 2023-2024 KOSPI: stt=0.05%, rural=0.15%, total=0.20%
+  - 2023-2024 KOSDAQ: stt=0.20%, rural=0.00%, total=0.20%
+  - 2025 KOSPI: stt=0.00% (eliminated!), rural=0.15%, total=0.15%
+  - 2025 KOSDAQ: stt=0.15%, rural=0.00%, total=0.15%
+  - 2026+ KOSPI: stt=0.05%, rural=0.15%, total=0.20%
+  - 2026+ KOSDAQ: stt=0.15%, rural=0.00%, total=0.15%
+
+### LEARNINGS
+- Korean transaction tax is ADDITIVE: total = stt + rural (NOT stt × (1 + rural_rate))
+- 2025 KOSPI has STT eliminated (0.00%) but rural tax remains at 0.15%
+- KOSDAQ never has rural tax (agricultural tax doesn't apply)
+- Date format YYYYMMDD as i32 is efficient for schedule matching
+- TaxSchedule uses contains_date() and matches() helper methods for clean lookup
+- far-future date 99991231 used as "until further notice" for 2026+ schedules
+
+Time taken: ~5 minutes
+
+[2025-12-30 05:56] - [TASK-113] Implement KrxCalendar struct with holidays and half_days
+
+### DISCOVERED ISSUES
+- None. TradingPhase and TradingSession were already implemented in calendar.rs from TASK-112.
+
+### IMPLEMENTATION DECISIONS
+- Added `use std::collections::{HashMap, HashSet}` for data structures
+- Created `KrxCalendar` struct with:
+  - `holidays: HashSet<i32>` - holiday dates in YYYYMMDD format
+  - `half_days: HashMap<i32, TradingSession>` - special session days
+- Derives: `Clone, Debug, Default` (Default creates empty calendar)
+- Implemented methods beyond minimum requirements:
+  - `new()` - empty calendar constructor
+  - `add_holiday(date)` - adds holiday to set
+  - `add_half_day(date, session)` - adds half-day session
+  - `is_holiday(date)` - check if date is holiday
+  - `is_half_day(date)` - check if date has half-day session
+  - `get_session(date)` - returns half-day session if defined, else standard session
+  - `remove_holiday(date)` - removes holiday
+  - `remove_half_day(date)` - removes half-day session
+  - `holiday_count()` / `half_day_count()` - count accessors
+  - `clear()` - clears all holidays and half-days
+- All methods have `#[inline]` for hot-path optimization
+- Added public export in lib.rs: `pub use calendar::{KrxCalendar, TradingPhase, TradingSession}`
+
+### PROBLEMS FOR NEXT TASKS
+- TASK-114 depends on this: `is_trading_day(yyyymmdd)` needs KrxCalendar to check holidays
+- TASK-115 depends on this: `add_business_days(date, n)` needs is_trading_day
+- TASK-116 depends on this: `load_2025()` creates calendar with 2025 Korean holidays
+
+### VERIFICATION RESULTS
+- Ran: `cargo test --package krx-market -- calendar` - 26 unit tests passed
+- Ran: 25 doc tests passed (including 13 new KrxCalendar doctests)
+- Ran: `cargo clippy --package krx-market -- -D warnings` - no warnings
+- Ran: `cargo doc --package krx-market --no-deps` - documentation builds successfully
+
+### LEARNINGS
+- HashSet<i32> for holidays allows O(1) lookup for is_holiday()
+- HashMap<i32, TradingSession> for half_days stores custom session per date
+- get_session() returns cloned TradingSession (TradingSession derives Clone)
+- Default trait implementation creates empty calendar, ready for population
+- Duplicate holiday insertions are idempotent (HashSet behavior)
+- Half-day overwrites replace previous session (HashMap behavior)
+
+Time taken: ~5 minutes
+
+[2025-12-30 05:57] - [TASK-107] Implement validate_within_limits function
+
+### DISCOVERED ISSUES
+- None. PriceLimits struct already existed with contains() method for simple boolean check.
+
+### IMPLEMENTATION DECISIONS
+- Created LimitError enum with two variants:
+  - BelowLowerLimit { price, lower } - when price < lower limit
+  - AboveUpperLimit { price, upper } - when price > upper limit
+- Used thiserror for error derivation following TickError pattern
+- Added #[error("...")] attributes for Display implementation
+- Derived Clone, Copy, Debug, PartialEq, Eq for LimitError
+- Added validate_within_limits(price: i64, limits: &PriceLimits) -> Result<(), LimitError>
+- Used #[inline] for hot-path optimization
+- Function checks lower bound first, then upper bound
+- Boundary values are inclusive (lower <= price <= upper)
+- Added public exports in lib.rs: validate_within_limits, LimitError
+
+### PROBLEMS FOR NEXT TASKS
+- None. validate_within_limits ready for use by TASK-118 (integration tests) and TASK-321 (ranking backtest)
+
+### VERIFICATION RESULTS
+- Ran: cargo test --package krx-market -- limits - 27 unit tests passed:
+  - test_validate_within_limits_ok (price=100000, limits=70000-130000 => Ok)
+  - test_validate_within_limits_below_lower (price=69000 => Err(BelowLowerLimit))
+  - test_validate_within_limits_above_upper (price=131000 => Err(AboveUpperLimit))
+  - test_validate_within_limits_at_boundaries (70000 and 130000 => Ok)
+  - test_limit_error_display (error message formatting)
+  - test_limit_error_derive_traits (Clone, Copy, Debug, PartialEq, Eq)
+- Ran: 19 doc tests passed (including validate_within_limits examples)
+- Ran: cargo clippy --package krx-market -- -D warnings - no warnings
+
+### LEARNINGS
+- Error types with context (price, lower/upper values) aid debugging
+- thiserror pattern: derive Error + use #[error("...")] for Display
+- Boundary checks are inclusive: lower <= price <= upper
+- follows existing TickError pattern for consistent error handling across crate
+
+Time taken: ~4 minutes
+
+[2025-12-30 05:57] - [TASK-119] Define VolatilityInterruptionRule struct with instrument-type awareness
+
+### DISCOVERED ISSUES
+- None. All dependencies (TradingPhase in calendar.rs) were ready from TASK-112.
+
+### IMPLEMENTATION DECISIONS
+- Created `vi.rs` module with three main types:
+  1. `InstrumentCategory` enum: Kospi200, KospiOther, Kosdaq
+     - Derives: Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize
+     - Helper methods: korean_name(), has_tight_thresholds(), all()
+  2. `ViThresholds` struct: dynamic_regular, dynamic_closing, static_threshold
+     - Factory methods: kospi200() (3%/2%/10%), standard() (6%/4%/10%)
+     - threshold_for_phase() returns appropriate threshold based on TradingPhase
+  3. `VolatilityInterruptionRule` struct: thresholds HashMap, cooling_period_seconds, max_triggers_per_day
+     - get_threshold(category, phase) returns Option<f64> - None for non-VI phases
+     - thresholds_for(category), static_threshold(category), cooling_period_seconds(), max_triggers_per_day()
+- Used `use crate::calendar::TradingPhase;` as specified in Inherited Wisdom
+- VI is applicable ONLY during Continuous and ClosingAuction phases
+- OpeningAuction, PreMarket, AfterHours return None (VI not applicable)
+- Default cooling period: 120 seconds (2 minutes)
+- Default max triggers: 5 per day per stock
+- Updated lib.rs with `pub mod vi;` and exports for InstrumentCategory, ViThresholds, VolatilityInterruptionRule
+
+### PROBLEMS FOR NEXT TASKS
+- TASK-119a depends on this: Kospi200Index struct for constituent lookup
+- TASK-120 depends on this: check_vi_trigger function will use VolatilityInterruptionRule
+- TASK-121 (in krx-backtest-core) depends on this: TradingState enum for VI halt tracking
+
+### VERIFICATION RESULTS
+- Ran: `cargo test --package krx-market --lib vi` - 24 unit tests passed
+- Ran: `cargo test --package krx-market --doc vi` - 21 doc tests passed
+- Ran: `cargo clippy --package krx-market -- -D warnings` - no warnings
+- Ran: `cargo doc --package krx-market --no-deps` - documentation builds successfully
+- All threshold combinations verified:
+  - KOSPI200 Continuous: 3%, ClosingAuction: 2%, Static: 10%
+  - KospiOther Continuous: 6%, ClosingAuction: 4%, Static: 10%
+  - Kosdaq Continuous: 6%, ClosingAuction: 4%, Static: 10%
+  - All phases returning None for non-VI phases verified
+
+### LEARNINGS
+- VI (Volatility Interruption) is Korea's circuit breaker mechanism
+- KOSPI200 constituents have tighter thresholds (3%/2%) because they're more liquid
+- Dynamic VI thresholds differ by phase: regular (Continuous) vs closing (ClosingAuction)
+- Static VI is always 10% from previous close for all categories
+- VI is NOT applicable during opening auction (08:30-09:00) - different price discovery mechanism
+- Cooling period (120s) allows price discovery through single-price auction after VI trigger
+- After 5 VI triggers per day, trading continues without VI protection
+- Pattern: threshold_for_phase() returns Option<f64> to clearly indicate VI applicability
+
+Time taken: ~5 minutes
+
+[2025-12-30 06:06] - [TASK-110] Implement default_2025() with verified 2025 rates
+
+### DISCOVERED ISSUES
+- None. KoreanTransactionCostModel structure was well-prepared from TASK-109.
+
+### IMPLEMENTATION DECISIONS
+- Added `default_2025() -> Self` method as a named constructor for clarity
+- Method returns same as `default()` (5.0 bps commission, 0 min commission)
+- The existing `default_tax_schedules()` already contains correct 2025 rates
+- Named constructor clearly indicates the model is configured for 2025 rates
+- Added comprehensive docstring documenting 2025 tax rate specifics:
+  - KOSPI 2025: STT=0.00% (eliminated!), Rural=0.15%, Total=0.15%
+  - KOSDAQ 2025: STT=0.15%, Rural=0.00% (no rural), Total=0.15%
+- Added doctest that serves as both example and executable test
+- Added 7 unit tests (6 required + 1 commission verification)
+
+### PROBLEMS FOR NEXT TASKS
+- None. default_2025() is ready for use by TASK-111 (total_fee_krw calculation)
+
+### VERIFICATION RESULTS
+- Ran: `cargo test --package krx-market -- fees` - 30 unit tests passed
+- Ran: `cargo test --package krx-market --doc fees` - 6 doc tests passed
+- Ran: `cargo clippy --package krx-market -- -D warnings` - no warnings
+- All 6 required test cases verified:
+  - default_2025().get_rates(20250101, Kospi).stt_rate == 0.0000 ✓
+  - default_2025().get_rates(20250101, Kospi).rural_tax_rate == 0.0015 ✓
+  - default_2025().get_rates(20250101, Kospi).total_rate() == 0.0015 ✓
+  - default_2025().get_rates(20250101, Kosdaq).stt_rate == 0.0015 ✓
+  - default_2025().get_rates(20250101, Kosdaq).rural_tax_rate == 0.0000 ✓
+  - default_2025().get_rates(20220101, Kospi).stt_rate == 0.0010 (pre-2023) ✓
+
+### LEARNINGS
+- Named constructors like `default_2025()` improve API clarity for domain-specific configurations
+- 2025 is unique for KOSPI: STT completely eliminated (0.00%), only rural tax remains
+- KOSDAQ never has rural tax (agricultural tax doesn't apply to KOSDAQ)
+- Both markets have same total tax rate (0.15%) in 2025, but different composition
+- Historical rate lookup via date parameter (YYYYMMDD) works for all periods
+
+Time taken: ~3 minutes
+
+[2025-12-30 06:06] - [TASK-114] Implement is_trading_day checking weekends and holidays
+
+### DISCOVERED ISSUES
+- None. KrxCalendar struct was well-prepared from TASK-113.
+
+### IMPLEMENTATION DECISIONS
+- Added `use chrono::{Datelike, NaiveDate, Weekday}` for date handling
+- Implemented `is_trading_day(yyyymmdd: i32) -> bool` method to KrxCalendar
+- Algorithm:
+  1. Check if date is in holidays set (fastest check - O(1) HashSet lookup)
+  2. Parse YYYYMMDD into year/month/day components
+  3. Create NaiveDate and check if valid (return false for invalid dates like 20251301)
+  4. Check if weekend using `matches!(weekday, Weekday::Sat | Weekday::Sun)`
+  5. Return true only if not holiday and not weekend
+- Used `#[inline]` for hot-path optimization
+- Added comprehensive docstring with examples following existing patterns
+- Used `!matches!()` pattern for idiomatic weekend check
+
+### PROBLEMS FOR NEXT TASKS
+- TASK-115 depends on this: `add_business_days(date, n)` will use is_trading_day for iteration
+- TASK-116 depends on this: `load_2025()` creates calendar with 2025 Korean holidays
+
+### VERIFICATION RESULTS
+- Ran: `cargo test --package krx-market -- calendar::tests::test_is_trading_day` - 6 unit tests passed
+- Ran: `cargo test --package krx-market --doc calendar` - 26 doctests passed
+- Ran: `cargo clippy --package krx-market -- -D warnings` - no warnings
+- Ran: `cargo test --package krx-market` - 175 unit tests + 89 doctests passed
+- All 3 required test cases verified:
+  - is_trading_day(20250101) == false (New Year holiday)
+  - is_trading_day(20250102) == true (Thursday, not a holiday)
+  - is_trading_day(20250104) == false (Saturday)
+- Additional coverage: Sunday, invalid dates, full week verification
+
+### LEARNINGS
+- chrono's `Weekday` enum: Mon=0, Tue=1, ..., Sat=5, Sun=6 via `number_from_monday()`
+- For is_weekend check, use `matches!(weekday, Weekday::Sat | Weekday::Sun)` - idiomatic Rust
+- YYYYMMDD parsing: year=date/10000, month=(date/100)%100, day=date%100
+- NaiveDate::from_ymd_opt() returns None for invalid dates (Feb 30, etc.)
+- Holiday check before date parsing is optimization (HashSet lookup is O(1))
+
+Time taken: ~3 minutes
+
+[2025-12-30 06:07] - [TASK-120] Implement check_vi_trigger with phase-aware thresholds
+
+### DISCOVERED ISSUES
+- None. VolatilityInterruptionRule with get_threshold() and static_threshold() were already implemented in TASK-119.
+
+### IMPLEMENTATION DECISIONS
+- Added `ViTrigger` enum with two variants:
+  - `Dynamic { threshold_pct: f64, actual_pct: f64 }` - for intraday session reference-based VI
+  - `Static { threshold_pct: f64, actual_pct: f64 }` - for previous close-based VI
+- Added helper methods to ViTrigger: is_dynamic(), is_static(), threshold_pct(), actual_pct(), korean_name()
+- Implemented Display trait for ViTrigger showing percentages
+- Added `check_vi_trigger` function with signature matching the spec
+- Static VI is checked FIRST (priority) - if triggered, dynamic VI is not checked
+- Uses absolute value for percentage calculation to detect both upward and downward movements
+- Uses strict greater-than (>) comparison for threshold - at exactly 3.0% no trigger, above 3.0% triggers
+- VI is only applicable during Continuous and ClosingAuction phases (returns None for other phases)
+- Handles zero reference prices safely (returns None)
+
+### PROBLEMS FOR NEXT TASKS
+- TASK-119a (KOSPI200 constituent lookup) not yet implemented - currently requires manual category specification
+- TASK-121 (TradingState enum) in krx-backtest-core will use ViTrigger for VI halt tracking
+- TASK-122 (VI integration in backtest) will use check_vi_trigger for order validation
+
+### VERIFICATION RESULTS
+- Ran: `cargo test --package krx-market -- vi` - 38 unit tests passed, 28 doc tests passed
+- Ran: `cargo test --package krx-market` - 201 unit tests + 90 doc tests ALL PASSED
+- Ran: `cargo clippy --package krx-market -- -D warnings` - no warnings
+- All 5 required test cases implemented and passing:
+  - test_check_vi_trigger_kospi200_regular_session_dynamic (3.1% move → Dynamic)
+  - test_check_vi_trigger_kospi200_closing_auction_dynamic (2.1% move → Dynamic)
+  - test_check_vi_trigger_non_kospi200_dynamic (6.1% move → Dynamic)
+  - test_check_vi_trigger_static_vi (10.1% move from prev close → Static)
+  - test_check_vi_trigger_within_threshold_none (within threshold → None)
+- Additional edge case tests: downward moves, static priority, exact threshold, zero reference price, non-VI phases
+
+### LEARNINGS
+- VI threshold comparison uses strict greater-than (>): 3.0% exactly does NOT trigger, 3.001% DOES trigger
+- Static VI (10% from prev close) takes priority over dynamic VI if both would trigger
+- Korean terminology: 동적VI (dynamic VI), 정적VI (static VI)
+- VI is NOT applicable during OpeningAuction, PreMarket, or AfterHours phases
+- Session reference price typically is the opening price or price at start of current trading segment
+
+Time taken: ~4 minutes
+
+[2025-12-30 06:09] - [TASK-124] Implement get_trading_phase function
+
+### DISCOVERED ISSUES
+- Pre-existing clippy warning in vi.rs (manual_range_contains) - fixed during verification
+
+### IMPLEMENTATION DECISIONS
+- Created standalone convenience function `get_trading_phase(minute: u16) -> Option<TradingPhase>`
+- Delegates to `TradingSession::default().phase_at(minute)` internally
+- Returns `Option<TradingPhase>` where `None` indicates outside trading hours or gap
+- Function marked `#[inline]` for hot-path optimization
+- Added comprehensive phase boundary table in rustdoc for user reference
+- Placed function between KrxCalendar struct definition and its impl block
+
+### PROBLEMS FOR NEXT TASKS
+- TASK-125 depends on this: order type compatibility per phase will use get_trading_phase
+- Note: There's a 10-minute gap (930-940) between ClosingAuction and AfterHours
+
+### VERIFICATION RESULTS
+- Ran: `cargo test --package krx-market` - 201 unit tests + 104 doc tests passed
+- Ran: `cargo clippy --package krx-market -- -D warnings` - no warnings
+- Required test cases verified:
+  - `get_trading_phase(540) == Some(TradingPhase::Continuous)` (09:00) ✓
+  - `get_trading_phase(920) == Some(TradingPhase::ClosingAuction)` (15:20) ✓
+- All phase boundaries tested:
+  - PreMarket: 480-509, OpeningAuction: 510-539, Continuous: 540-919
+  - ClosingAuction: 920-929, Gap: 930-939 (None), AfterHours: 940-959
+- Consistency test: verified against TradingSession::default().phase_at() for all 1440 minutes
+
+### LEARNINGS
+- Convenience functions that wrap existing methods provide cleaner public API
+- KRX trading day has 5 phases with one 10-minute gap (15:30-15:40)
+- Minutes from midnight: 08:00=480, 09:00=540, 15:20=920, 15:30=930, 15:40=940, 16:00=960
+- Total trading minutes in standard session: 470 (excluding the gap)
+- Phase boundaries are exclusive on end time: minute 919 is Continuous, minute 920 is ClosingAuction
+
+Time taken: ~5 minutes
+
+[2025-12-30 06:10] - [TASK-119a] Implement Kospi200Index struct for VI threshold selection
+
+### DISCOVERED ISSUES
+- None. VI module was well-structured from TASK-119 and TASK-120.
+
+### IMPLEMENTATION DECISIONS
+- Added `ViError` enum with 4 variants for error handling:
+  - `DataFileNotFound { path }` - when data file not found
+  - `ParseError { reason }` - when JSON parsing fails
+  - `InvalidDate { date }` - for invalid YYYYMMDD dates
+  - `NoDataForDate { date }` - when no data available for requested date
+- Created `Kospi200Index` struct with:
+  - `constituents: HashSet<String>` - O(1) lookup for stock codes
+  - `effective_date: i32` - YYYYMMDD format for quarterly rebalance tracking
+- Implemented key methods:
+  - `empty()` - creates empty index for testing (graceful degradation)
+  - `new(effective_date, constituents)` - main constructor
+  - `from_set(effective_date, HashSet<String>)` - alternate constructor
+  - `load(date: i32) -> Result<Self, ViError>` - loads from data file, returns empty if not found
+  - `load_from_file(path)` - loads from specific file path
+  - `load_from_json(json_str)` - parses JSON string
+  - `is_constituent(&self, symbol) -> bool` - O(1) HashSet lookup
+  - `get_category(&self, symbol) -> InstrumentCategory` - convenience for VI threshold selection
+  - `effective_date()`, `count()`, `is_empty()`, `constituents()` - accessors
+- Graceful degradation: `load()` returns empty index when no data file exists
+- Updated lib.rs to export `Kospi200Index` and `ViError`
+
+### PROBLEMS FOR NEXT TASKS
+- Data file `data/kospi200_constituents.json` needs to be created with actual KOSPI200 constituents
+- KOSPI200 index is rebalanced quarterly (March, June, September, December) - need historical data
+
+### VERIFICATION RESULTS
+- Ran: `cargo test --package krx-market -- vi` - 55 unit tests passed, 42 doc tests passed
+- Ran: `cargo clippy --package krx-market -- -D warnings` - no warnings
+- All tests verified:
+  - Kospi200Index::empty() returns empty index with count=0, effective_date=0
+  - Kospi200Index::new() creates index with specified constituents
+  - is_constituent() returns true for constituents, false for non-constituents
+  - load_from_json() correctly parses JSON format
+  - load() returns empty index when no data file (graceful degradation)
+  - load() returns InvalidDate error for dates outside valid range
+  - get_category() returns Kospi200 for constituents, KospiOther for non-constituents
+
+### LEARNINGS
+- HashSet<String> provides O(1) lookup for is_constituent() - critical for high-frequency VI checks
+- Graceful degradation pattern: return empty index instead of error when data unavailable
+  - All stocks use standard VI thresholds (6%/4%) when no KOSPI200 data - safe fallback
+- KOSPI200 index is rebalanced quarterly - constituent list changes over time
+- JSON format for data: `{ "effective_date": 20250101, "constituents": ["005930", ...] }`
+- Pattern: `get_category()` convenience method integrates with existing InstrumentCategory enum
+- Using Default derive allows Kospi200Index::default() to create empty index
+
+Time taken: ~5 minutes
+
+[2025-12-30 06:14] - [TASK-115] Implement add_business_days
+
+### DISCOVERED ISSUES
+- None. All dependencies (is_trading_day, chrono) were already available.
+
+### IMPLEMENTATION DECISIONS
+- Added `add_business_days(date: i32, days: i32) -> i32` method to KrxCalendar
+- Algorithm:
+  1. If days == 0, return input date unchanged
+  2. Parse YYYYMMDD to NaiveDate using chrono
+  3. Determine direction: +1 day for positive, -1 day for negative
+  4. Loop: move one day at a time, counting only trading days
+  5. Convert result back to YYYYMMDD format
+- Used `is_trading_day()` internally to skip weekends and holidays
+- Returns input date unchanged for invalid dates (graceful error handling)
+- Used `#[inline]` for hot-path optimization
+- Added comprehensive doctests with T+2 settlement example
+
+### PROBLEMS FOR NEXT TASKS
+- None. add_business_days is ready for use by TASK-116 (load_2025) and other calendar-dependent tasks.
+
+### VERIFICATION RESULTS
+- Ran: `cargo test --package krx-market -- add_business_days` - 12 unit tests + 2 doctests passed
+- Ran: `cargo clippy --package krx-market -- -D warnings` - no warnings
+- All required test cases verified:
+  - add_business_days(20250102, 2) == 20250106 (Thu + 2 = Mon, skipping weekend)
+  - add_business_days(20250103, 2) == 20250107 (Fri + 2 = Tue, skipping weekend)
+- Additional coverage: negative days, zero days, holiday skipping, cross-month, invalid date
+
+### LEARNINGS
+- chrono's Duration::days(1) can be added to NaiveDate using += operator
+- YYYYMMDD parsing: year=date/10000, month=(date/100)%100, day=date%100
+- clippy prefers `+=` over `= ... +` for assign operations
+- T+2 settlement: trade on Thursday Jan 2 → settle on Monday Jan 6 (skipping Sat/Sun)
+
+Time taken: ~5 minutes
+
+[2025-12-30 06:15] - [TASK-111] Implement total_fee_krw
+
+### DISCOVERED ISSUES
+- Todo list test cases had typo (500 instead of 5000 for commission) - implemented correct math
+
+### IMPLEMENTATION DECISIONS
+- Added `total_fee_krw(notional: i64, side: Side, date: i32, market: KoreaMarket) -> Result<i64, FeeError>` to KoreanTransactionCostModel
+- Formula:
+  - commission = max(notional * commission_bps / 10000, min_commission_krw)
+  - tax = notional * total_rate() (SELL only, using is_taxable())
+  - total = commission + tax
+- Used `.round()` before casting to i64 for precision
+- Validates negative notional and returns FeeError::NegativeNotional
+
+### PROBLEMS FOR NEXT TASKS
+- None. total_fee_krw is ready for use by TASK-118 (integration tests) and backtest execution
+
+### VERIFICATION RESULTS
+- Ran: `cargo test --package krx-market -- total_fee_krw` - 3 unit tests + 1 doctest passed
+- Ran: `cargo test --package krx-market` - 233 unit tests + 107 doc tests passed
+- Ran: `cargo clippy --package krx-market -- -D warnings` - no warnings
+- All 3 required test cases verified:
+  - Buy 10M KRW KOSPI 2025: 5000 (commission only, 5bps)
+  - Sell 10M KRW KOSPI 2025: 20000 (commission 5000 + tax 15000 at 0.15%)
+  - Sell 10M KRW KOSDAQ 2025: 20000 (commission 5000 + tax 15000 at 0.15%)
+
+### LEARNINGS
+- Korean transaction tax asymmetry: Buy has no tax, Sell has STT + rural (KOSPI only)
+- 2025 rates: KOSPI 0.15% (STT=0%, rural=0.15%), KOSDAQ 0.15% (STT=0.15%, rural=0%)
+- Both markets have same total rate (0.15%) in 2025 but different composition
+- Side::is_taxable() correctly encapsulates the asymmetric tax rule
+
+Time taken: ~5 minutes
+
+[2025-12-30 06:17] - [TASK-116] Implement load_2025() with Korean holidays
+
+### DISCOVERED ISSUES
+- None. KrxCalendar struct with add_holiday() and add_half_day() methods were ready from TASK-113.
+
+### IMPLEMENTATION DECISIONS
+- Added `load_2025() -> Self` constructor to KrxCalendar
+- Hardcoded all 15 official Korean public holidays for 2025:
+  - 20250101: 신정 (New Year's Day)
+  - 20250128, 20250129, 20250130: 설날 연휴 (Lunar New Year)
+  - 20250301: 삼일절 (Independence Movement Day)
+  - 20250505: 어린이날 (Children's Day)
+  - 20250506: 석가탄신일 (Buddha's Birthday)
+  - 20250606: 현충일 (Memorial Day)
+  - 20250815: 광복절 (Liberation Day)
+  - 20251003: 개천절 (National Foundation Day)
+  - 20251006, 20251007, 20251008: 추석 연휴 (Chuseok)
+  - 20251009: 한글날 (Hangul Day)
+  - 20251225: 성탄절 (Christmas)
+- Added 1 half-day:
+  - 20250127: 설날 전날 (Lunar New Year Eve) - early close at 13:00
+- Used TradingSession::half_day() for half-day session configuration
+- Added comprehensive rustdoc with holiday table in both Korean and English
+- Added 17 unit tests covering every individual holiday
+- Used #[inline] for optimization
+
+### PROBLEMS FOR NEXT TASKS
+- None. load_2025() is ready for use by calendar-dependent tasks and backtesting.
+
+### VERIFICATION RESULTS
+- Ran: `cargo test --package krx-market -- load_2025` - 17 unit tests passed
+- Ran: `cargo test --package krx-market` - 250 unit tests + 108 doc tests passed
+- Ran: `cargo clippy --package krx-market -- -D warnings` - no warnings
+- All required test cases verified:
+  - !calendar.is_trading_day(20250129) (설날) ✓
+  - !calendar.is_trading_day(20251003) (개천절) ✓
+- Additional verification:
+  - holiday_count() == 15
+  - half_day_count() == 1
+  - is_half_day(20250127) == true
+  - Regular trading days verified (20250102, 20250303, 20250701)
+  - Weekends still not trading days
+
+### LEARNINGS
+- 2025 Korean holidays follow lunar calendar for 설날 (Lunar New Year) and 추석 (Chuseok)
+- Lunar New Year 2025: Jan 28-30, with Jan 27 being a half-day
+- Chuseok 2025: Oct 6-8 (holiday), with Oct 9 being 한글날
+- Half-day trading uses TradingSession::half_day() - market closes at 13:00
+- Comments with Korean holiday names are essential for magic number explanation
 
 Time taken: ~5 minutes

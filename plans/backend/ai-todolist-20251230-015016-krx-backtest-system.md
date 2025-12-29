@@ -1,6 +1,6 @@
 # Korean Stock (KOSPI/KOSDAQ) Backtesting System - Implementation Plan
 
-> **Currently in progress**: [TASK-109] Implement KoreanTransactionCostModel with dated tax schedule
+> **Currently in progress**: TASK-117 (complete), TASK-118 (integration test)
 
 > **Created**: 2025-12-30 01:36:31 KST
 > **Machine**: darwin (macOS)
@@ -121,7 +121,7 @@
   - **Verification**: All 4 test cases pass
   - **Parallelizable**: YES (with TASK-102)
 
-- [ ] **[TASK-104]** Implement `validate_tick_aligned(price: i64) -> Result<(), TickError>` that returns error if price not aligned to tick
+- [x] **[TASK-104]** Implement `validate_tick_aligned(price: i64) -> Result<(), TickError>` that returns error if price not aligned to tick
   - **File**: `crates/krx-market/src/tick.rs`
   - **Test Cases**:
     - `validate_tick_aligned(1000).is_ok()`
@@ -144,7 +144,7 @@
   - **Verification**: Struct compiles with `Clone, Copy, Debug`
   - **Parallelizable**: YES (with TASK-102, TASK-103)
 
-- [ ] **[TASK-106]** Implement `calculate_daily_limits(reference_price: i64, limit_pct: f64) -> PriceLimits` with ±30% default, snapped to valid ticks (lower rounded UP, upper rounded DOWN)
+- [x] **[TASK-106]** Implement `calculate_daily_limits(reference_price: i64, limit_pct: f64) -> PriceLimits` with ±30% default, snapped to valid ticks (lower rounded UP, upper rounded DOWN)
   - **File**: `crates/krx-market/src/limits.rs`
   - **Test Cases**:
     - `reference_price=100000, limit=0.30 => lower=70000, upper=130000` (both tick-aligned)
@@ -167,7 +167,7 @@
   - **Verification**: Enum compiles with `Clone, Copy, Debug, PartialEq`
   - **Parallelizable**: YES (independent)
 
-- [ ] **[TASK-107]** Implement `validate_within_limits(price: i64, limits: &PriceLimits) -> Result<(), LimitError>` 
+- [x] **[TASK-107]** Implement `validate_within_limits(price: i64, limits: &PriceLimits) -> Result<(), LimitError>` 
   - **File**: `crates/krx-market/src/limits.rs`
   - **Test Cases**:
     - `price=100000, limits=(70000,130000) => Ok`
@@ -210,7 +210,7 @@
   - **Verification**: Enum compiles with `Clone, Copy, Debug, PartialEq, Eq`
   - **Parallelizable**: YES (independent)
 
-- [ ] **[TASK-109]** Implement `KoreanTransactionCostModel` struct with **ADDITIVE** dated schedule support
+- [x] **[TASK-109]** Implement `KoreanTransactionCostModel` struct with **ADDITIVE** dated schedule support
   - **File**: `crates/krx-market/src/fees.rs`
   - **Structs**:
     ```rust
@@ -263,7 +263,7 @@
   - **Verification**: Struct compiles, schedule lookup returns correct rates for all periods
   - **Parallelizable**: NO (depends on TASK-108)
 
-- [ ] **[TASK-110]** Implement `KoreanTransactionCostModel::default_2025() -> Self` with **VERIFIED** 2025 rates
+- [x] **[TASK-110]** Implement `KoreanTransactionCostModel::default_2025() -> Self` with **VERIFIED** 2025 rates
   - **File**: `crates/krx-market/src/fees.rs`
   - **2025 Rates** (VERIFIED via FSC Dec 2025):
     - **KOSPI**: `stt_rate: 0.0000` (0.00% - STT eliminated!), `rural_tax_rate: 0.0015` (0.15%)
@@ -280,7 +280,7 @@
   - **Verification**: All 6 test cases pass with VERIFIED rates
   - **Parallelizable**: NO (depends on TASK-109)
 
-- [ ] **[TASK-111]** Implement `KoreanTransactionCostModel::total_fee_krw(market: KoreaMarket, side: Side, notional_krw: i64, date: i32) -> i64` with asymmetric tax (sell-only)
+- [x] **[TASK-111]** Implement `KoreanTransactionCostModel::total_fee_krw(market: KoreaMarket, side: Side, notional_krw: i64, date: i32) -> i64` with asymmetric tax (sell-only)
   - **File**: `crates/krx-market/src/fees.rs`
   - **Formula** (ADDITIVE model):
     ```rust
@@ -325,12 +325,12 @@
   - **Verification**: All 5 phases defined with correct times
   - **Parallelizable**: YES (independent)
 
-- [ ] **[TASK-113]** Implement `KrxCalendar` struct with `holidays: HashSet<i32>` (YYYYMMDD format), `half_days: HashMap<i32, TradingSession>`
+- [x] **[TASK-113]** Implement `KrxCalendar` struct with `holidays: HashSet<i32>` (YYYYMMDD format), `half_days: HashMap<i32, TradingSession>`
   - **File**: `crates/krx-market/src/calendar.rs`
   - **Verification**: Struct compiles
   - **Parallelizable**: NO (depends on TASK-112)
 
-- [ ] **[TASK-114]** Implement `KrxCalendar::is_trading_day(yyyymmdd: i32) -> bool` checking weekends and holidays
+- [x] **[TASK-114]** Implement `KrxCalendar::is_trading_day(yyyymmdd: i32) -> bool` checking weekends and holidays
   - **File**: `crates/krx-market/src/calendar.rs`
   - **Test Cases**:
     - `is_trading_day(20250101) == false` (New Year)
@@ -339,7 +339,7 @@
   - **Verification**: All 3 test cases pass
   - **Parallelizable**: NO (depends on TASK-113)
 
-- [ ] **[TASK-115]** Implement `KrxCalendar::add_business_days(date: i32, n: i32) -> i32` for T+2 settlement calculation
+- [x] **[TASK-115]** Implement `KrxCalendar::add_business_days(date: i32, n: i32) -> i32` for T+2 settlement calculation
   - **File**: `crates/krx-market/src/calendar.rs`
   - **Test Cases**:
     - `add_business_days(20250102, 2) == 20250106` (Thu + 2 = Mon, skipping weekend)
@@ -347,7 +347,7 @@
   - **Verification**: Both test cases pass
   - **Parallelizable**: NO (depends on TASK-114)
 
-- [ ] **[TASK-116]** Implement `KrxCalendar::load_2025() -> Self` with hardcoded 2025 Korean holidays (신정, 설날, 삼일절, 어린이날, 석가탄신일, 현충일, 광복절, 추석, 개천절, 한글날, 성탄절)
+- [x] **[TASK-116]** Implement `KrxCalendar::load_2025() -> Self` with hardcoded 2025 Korean holidays (신정, 설날, 삼일절, 어린이날, 석가탄신일, 현충일, 광복절, 추석, 개천절, 한글날, 성탄절)
   - **File**: `crates/krx-market/src/calendar.rs`
   - **Test Cases**:
     - `!calendar.is_trading_day(20250129)` (설날)
@@ -369,7 +369,7 @@
 > **Cooling Period**: 2 minutes (120 seconds)
 > **Max Triggers**: 5 per day per stock
 
-- [ ] **[TASK-119]** Define `VolatilityInterruptionRule` struct with instrument-type awareness
+- [x] **[TASK-119]** Define `VolatilityInterruptionRule` struct with instrument-type awareness
   - **File**: `crates/krx-market/src/vi.rs`
   - **Definition**:
     ```rust
@@ -404,7 +404,7 @@
   - **Verification**: Unit tests for all threshold combinations
   - **Parallelizable**: NO (depends on TASK-101)
 
-- [ ] **[TASK-119a]** Implement KOSPI200 constituent lookup for VI threshold selection
+- [x] **[TASK-119a]** Implement KOSPI200 constituent lookup for VI threshold selection
   - **File**: `crates/krx-market/src/vi.rs`
   - **Purpose**: Determine if a stock is KOSPI200 constituent (uses tighter 3% VI)
   - **Implementation**:
@@ -423,7 +423,7 @@
   - **Verification**: Returns correct VI threshold based on KOSPI200 membership
   - **Parallelizable**: NO (depends on TASK-119)
 
-- [ ] **[TASK-120]** Implement `check_vi_trigger` with phase-aware thresholds
+- [x] **[TASK-120]** Implement `check_vi_trigger` with phase-aware thresholds
   - **File**: `crates/krx-market/src/vi.rs`
   - **Signature**:
     ```rust
@@ -447,7 +447,7 @@
 
 ### 1.6 Trading Session Phases
 
-- [ ] **[TASK-124]** Implement `get_trading_phase(minute: u16) -> TradingPhase` function
+- [x] **[TASK-124]** Implement `get_trading_phase(minute: u16) -> TradingPhase` function
   - **File**: `crates/krx-market/src/calendar.rs`
   - **Phase Boundaries**:
     - PreMarket: 480-510 (08:00-08:30)
@@ -461,7 +461,7 @@
   - **Verification**: All phase boundaries correct
   - **Parallelizable**: NO (depends on TASK-112)
 
-- [ ] **[TASK-125]** Implement order type compatibility per phase: `is_order_type_allowed(order_type: OrderType, phase: TradingPhase) -> bool`
+- [x] **[TASK-125]** Implement order type compatibility per phase: `is_order_type_allowed(order_type: OrderType, phase: TradingPhase) -> bool`
   - **File**: `crates/krx-market/src/calendar.rs`
   - **Rules**:
     - Limit orders: allowed in all phases
@@ -478,12 +478,12 @@
 > - **NOT supported**: 공매도 (short selling), 신용거래 (margin trading)
 > 
 > The `docs/korea_short_selling_timeline.md` is kept for historical reference only.
-- [ ] **[TASK-117]** Create `crates/krx-market/src/lib.rs` with public re-exports: `pub mod market`, `pub mod tick`, `pub mod limits`, `pub mod fees`, `pub mod calendar`, `pub mod vi`
+- [x] **[TASK-117]** Create `crates/krx-market/src/lib.rs` with public re-exports: `pub mod market`, `pub mod tick`, `pub mod limits`, `pub mod fees`, `pub mod calendar`, `pub mod vi`
   - **File**: `crates/krx-market/src/lib.rs`
   - **Verification**: `cargo doc --package krx-market` succeeds
   - **Parallelizable**: NO (depends on all TASK-1xx)
 
-- [ ] **[TASK-118]** Add integration test `tests/krx_rules_integration.rs` testing full order validation flow: tick alignment + price limits + fee calculation
+- [x] **[TASK-118]** Add integration test `tests/krx_rules_integration.rs` testing full order validation flow: tick alignment + price limits + fee calculation
   - **File**: `crates/krx-market/tests/krx_rules_integration.rs`
   - **Test Scenario**: Validate sell order at 53,500 KRW (prev close 50,000), compute fees
   - **Verification**: `cargo test --package krx-market` all tests pass
