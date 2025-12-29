@@ -1,5 +1,7 @@
 # Korean Stock (KOSPI/KOSDAQ) Backtesting System - Implementation Plan
 
+> **Currently in progress**: [TASK-109] Implement KoreanTransactionCostModel with dated tax schedule
+
 > **Created**: 2025-12-30 01:36:31 KST
 > **Machine**: darwin (macOS)
 > **Project**: hades/krx-backtest
@@ -43,7 +45,7 @@
   - **Verification**: File exists with correct dependencies
   - **Parallelizable**: YES (with TASK-002, TASK-003)
 
-- [ ] **[TASK-005]** Create initial `lib.rs` stub files for all three new crates with module declarations
+- [x] **[TASK-005]** Create initial `lib.rs` stub files for all three new crates with module declarations
   - **Files**: `crates/krx-market/src/lib.rs`, `crates/krx-data/src/lib.rs`, `crates/krx-backtest-core/src/lib.rs`
   - **Verification**: `cargo check --workspace` succeeds
   - **Parallelizable**: NO (depends on TASK-002, TASK-003, TASK-004)
@@ -53,12 +55,12 @@
 ## Phase 1: krx-market Crate (Korean Market Rules)
 
 ### 1.1 Core Types & Tick Size Rules
-- [ ] **[TASK-101]** Implement `KoreaMarket` enum with `Kospi` and `Kosdaq` variants, derive `Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize`
+- [x] **[TASK-101]** Implement `KoreaMarket` enum with `Kospi` and `Kosdaq` variants, derive `Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize`
   - **File**: `crates/krx-market/src/market.rs`
   - **Verification**: Unit test `test_korea_market_serialization` passes
   - **Parallelizable**: NO (foundational for this phase)
 
-- [ ] **[TASK-102]** Implement `tick_size_krw(price: i64) -> Result<i64, TickError>` function with **DATA-DRIVEN** KRX tick table
+- [x] **[TASK-102]** Implement `tick_size_krw(price: i64) -> Result<i64, TickError>` function with **DATA-DRIVEN** KRX tick table
   - **File**: `crates/krx-market/src/tick.rs`
   - **CRITICAL**: Tick table must be **configurable/data-driven** due to conflicting authoritative sources:
     - **Source A** (older): <1000=1, <5000=5, <10000=10, <50000=50, <100000=100, <500000=500, >=500000=1000
@@ -109,7 +111,7 @@
   - **Verification**: Script runs successfully, tick table documented with source
   - **Parallelizable**: YES (independent research task)
 
-- [ ] **[TASK-103]** Implement `PriceRounding` enum (`Down`, `Up`, `Nearest`) and `snap_to_tick(price: i64, rounding: PriceRounding) -> i64` function
+- [x] **[TASK-103]** Implement `PriceRounding` enum (`Down`, `Up`, `Nearest`) and `snap_to_tick(price: i64, rounding: PriceRounding) -> i64` function
   - **File**: `crates/krx-market/src/tick.rs`
   - **Test Cases**:
     - `snap_to_tick(1003, Down) == 1000`
@@ -137,7 +139,7 @@
 >
 > For accurate backtesting, apply ±15% before 2015-06-15 and ±30% after.
 
-- [ ] **[TASK-105]** Implement `PriceLimits` struct with `lower: i64` and `upper: i64` fields
+- [x] **[TASK-105]** Implement `PriceLimits` struct with `lower: i64` and `upper: i64` fields
   - **File**: `crates/krx-market/src/limits.rs`
   - **Verification**: Struct compiles with `Clone, Copy, Debug`
   - **Parallelizable**: YES (with TASK-102, TASK-103)
@@ -151,7 +153,7 @@
   - **Verification**: All 3 test cases pass (including cross-tier snapping)
   - **Parallelizable**: NO (depends on TASK-102, TASK-103, TASK-105)
 
-- [ ] **[TASK-106a]** Define `ReferencePriceSource` enum for different limit calculation scenarios
+- [x] **[TASK-106a]** Define `ReferencePriceSource` enum for different limit calculation scenarios
   - **File**: `crates/krx-market/src/limits.rs`
   - **Definition**:
     ```rust
@@ -174,7 +176,7 @@
   - **Verification**: All 3 test cases pass
   - **Parallelizable**: NO (depends on TASK-105)
 
-- [ ] **[TASK-107a]** Implement `get_limit_pct_for_date(date: i32) -> f64` for historical backtesting (2005+ only)
+- [x] **[TASK-107a]** Implement `get_limit_pct_for_date(date: i32) -> f64` for historical backtesting (2005+ only)
   - **File**: `crates/krx-market/src/limits.rs`
   - **Logic**: `if date < 20150615 { 0.15 } else { 0.30 }`
   - **Test Cases**:
@@ -203,7 +205,7 @@
 > 
 > **Sources**: Business Korea Dec 2025, Yonhap News, FSC announcements
 
-- [ ] **[TASK-108]** Implement `Side` enum with `Buy` and `Sell` variants
+- [x] **[TASK-108]** Implement `Side` enum with `Buy` and `Sell` variants
   - **File**: `crates/krx-market/src/fees.rs`
   - **Verification**: Enum compiles with `Clone, Copy, Debug, PartialEq, Eq`
   - **Parallelizable**: YES (independent)
@@ -304,7 +306,7 @@
   - **Parallelizable**: NO (depends on TASK-109, TASK-110)
 
 ### 1.4 Trading Calendar (KRX Holidays)
-- [ ] **[TASK-112]** Implement `TradingPhase` enum and `TradingSession` struct with full KRX trading phases
+- [x] **[TASK-112]** Implement `TradingPhase` enum and `TradingSession` struct with full KRX trading phases
   - **File**: `crates/krx-market/src/calendar.rs`
   - **Definitions**:
     ```rust
