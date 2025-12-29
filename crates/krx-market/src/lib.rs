@@ -7,14 +7,18 @@ pub mod fees;
 pub mod limits;
 pub mod market;
 pub mod tick;
-// pub mod vi;
+pub mod vi;
 // pub mod error;
 
-pub use calendar::{TradingPhase, TradingSession};
-pub use fees::Side;
-pub use limits::{get_limit_pct_for_date, PriceLimits, ReferencePriceSource};
+pub use calendar::{KrxCalendar, TradingPhase, TradingSession};
+pub use fees::{FeeError, KoreanTransactionCostModel, Side, TaxRates, TaxSchedule};
+pub use limits::{
+    calculate_daily_limits, get_limit_pct_for_date, validate_within_limits, LimitError,
+    PriceLimits, ReferencePriceSource,
+};
 pub use market::KoreaMarket;
 pub use tick::{
     snap_to_tick, tick_size_krw, validate_tick_aligned, PriceRounding, TickError, TickTable,
     TickTier,
 };
+pub use vi::{InstrumentCategory, ViThresholds, VolatilityInterruptionRule};
