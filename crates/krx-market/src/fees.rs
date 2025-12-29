@@ -182,9 +182,136 @@ impl KoreanTransactionCostModel {
     }
 }
 
+impl KoreanTransactionCostModel {
+    /// Creates a transaction cost model configured for 2025 Korean market rates.
+    ///
+    /// This constructor provides a model with verified 2025 tax rates:
+    ///
+    /// **KOSPI** (2025):
+    /// - STT (Securities Transaction Tax): 0.00% (eliminated!)
+    /// - Rural Tax: 0.15%
+    /// - **Total: 0.15%**
+    ///
+    /// **KOSDAQ** (2025):
+    /// - STT (Securities Transaction Tax): 0.15%
+    /// - Rural Tax: 0.00% (no rural tax for KOSDAQ)
+    /// - **Total: 0.15%**
+    ///
+    /// Uses 5.0 bps (0.05%) default commission rate with no minimum commission.
+    ///
+    /// # Historical Context
+    ///
+    /// 2025 is a special year for KOSPI as the STT was completely eliminated,
+    /// leaving only the agricultural/rural tax. This is part of Korea's gradual
+    /// reduction of transaction taxes to boost market participation.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use krx_market::fees::KoreanTransactionCostModel;
+    /// use krx_market::market::KoreaMarket;
+    ///
+    /// let model = KoreanTransactionCostModel::default_2025();
+    ///
+    /// // Verify 2025 KOSPI rates (STT eliminated!)
+    /// let kospi_rates = model.get_tax_rates_for_date(20250101, KoreaMarket::Kospi).unwrap();
+    /// assert!((kospi_rates.stt_rate - 0.0000).abs() < 1e-10);
+    /// assert!((kospi_rates.rural_tax_rate - 0.0015).abs() < 1e-10);
+    /// assert!((kospi_rates.total_rate() - 0.0015).abs() < 1e-10);
+    ///
+    /// // Verify 2025 KOSDAQ rates
+    /// let kosdaq_rates = model.get_tax_rates_for_date(20250101, KoreaMarket::Kosdaq).unwrap();
+    /// assert!((kosdaq_rates.stt_rate - 0.0015).abs() < 1e-10);
+    /// assert!((kosdaq_rates.rural_tax_rate - 0.0000).abs() < 1e-10);
+    /// assert!((kosdaq_rates.total_rate() - 0.0015).abs() < 1e-10);
+    ///
+    /// // Commission: 5.0 bps (0.05%)
+    /// assert!((model.commission_bps - 5.0).abs() < 1e-10);
+    /// ```
+    #[inline]
+    pub fn default_2025() -> Self {
+        Self::new(5.0, 0)
+    }
+}
+
 impl Default for KoreanTransactionCostModel {
     fn default() -> Self {
         Self::new(5.0, 0)
+    }
+}
+
+impl KoreanTransactionCostModel {
+    /// Calculates the total transaction fee in KRW for a given trade.
+    ///
+    /// This method computes the complete cost of a transaction including:
+    /// - **Brokerage commission**: Applied to both buy and sell orders
+    /// - **Transaction tax (거래세)**: Applied ONLY to sell orders (asymmetric)
+    ///
+    /// # Arguments
+    ///
+    /// * `notional` - The transaction notional value in KRW
+    /// * `side` - Trading side (Buy or Sell)
+    /// * `date` - Trade date in YYYYMMDD format (e.g., 20250615)
+    /// * `market` - Target market (Kospi or Kosdaq)
+    ///
+    /// # Formula
+    ///
+    /// ```text
+    /// commission = max(notional × commission_bps / 10000, min_commission_krw)
+    /// tax = notional × total_tax_rate (SELL only)
+    /// total = commission + tax
+    /// ```
+    ///
+    /// # Korean Market Tax Asymmetry
+    ///
+    /// Korean transaction tax is **asymmetric** - it only applies to sell orders:
+    /// - **Buy orders**: Commission only
+    /// - **Sell orders**: Commission + STT (Securities Transaction Tax) + Rural Tax (KOSPI only)
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use krx_market::fees::{KoreanTransactionCostModel, Side};
+    /// use krx_market::market::KoreaMarket;
+    ///
+    /// let model = KoreanTransactionCostModel::default_2025();
+    /// let notional = 10_000_000; // 10M KRW
+    ///
+    /// // Buy 10M KRW KOSPI 2025: commission only (5bps = 5000 KRW)
+    /// let buy_fee = model.total_fee_krw(notional, Side::Buy, 20250615, KoreaMarket::Kospi).unwrap();
+    /// assert_eq!(buy_fee, 5000);
+    ///
+    /// // Sell 10M KRW KOSPI 2025: commission (5000) + tax (15000) = 20000 KRW
+    /// let sell_fee = model.total_fee_krw(notional, Side::Sell, 20250615, KoreaMarket::Kospi).unwrap();
+    /// assert_eq!(sell_fee, 20000);
+    ///
+    /// // Sell 10M KRW KOSDAQ 2025: commission (5000) + tax (15000) = 20000 KRW
+    /// let sell_kosdaq = model.total_fee_krw(notional, Side::Sell, 20250615, KoreaMarket::Kosdaq).unwrap();
+    /// assert_eq!(sell_kosdaq, 20000);
+    /// ```
+    #[inline]
+    pub fn total_fee_krw(
+        &self,
+        notional: i64,
+        side: Side,
+        date: i32,
+        market: KoreaMarket,
+    ) -> Result<i64, FeeError> {
+        if notional < 0 {
+            return Err(FeeError::NegativeNotional(notional));
+        }
+
+        let commission_raw = (notional as f64 * self.commission_bps / 10000.0).round() as i64;
+        let commission = commission_raw.max(self.min_commission_krw);
+
+        let tax = if side.is_taxable() {
+            let rates = self.get_tax_rates_for_date(date, market)?;
+            (notional as f64 * rates.total_rate()).round() as i64
+        } else {
+            0
+        };
+
+        Ok(commission + tax)
     }
 }
 
@@ -521,5 +648,75 @@ mod tests {
         let model = KoreanTransactionCostModel::default();
         assert!((model.commission_bps - 5.0).abs() < 1e-10);
         assert_eq!(model.min_commission_krw, 0);
+    }
+
+    #[test]
+    fn test_default_2025_kospi_stt_rate() {
+        let model = KoreanTransactionCostModel::default_2025();
+        let rates = model.get_tax_rates_for_date(20250101, KoreaMarket::Kospi).unwrap();
+        assert!((rates.stt_rate - 0.0000).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_default_2025_kospi_rural_tax_rate() {
+        let model = KoreanTransactionCostModel::default_2025();
+        let rates = model.get_tax_rates_for_date(20250101, KoreaMarket::Kospi).unwrap();
+        assert!((rates.rural_tax_rate - 0.0015).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_default_2025_kospi_total_rate() {
+        let model = KoreanTransactionCostModel::default_2025();
+        let rates = model.get_tax_rates_for_date(20250101, KoreaMarket::Kospi).unwrap();
+        assert!((rates.total_rate() - 0.0015).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_default_2025_kosdaq_stt_rate() {
+        let model = KoreanTransactionCostModel::default_2025();
+        let rates = model.get_tax_rates_for_date(20250101, KoreaMarket::Kosdaq).unwrap();
+        assert!((rates.stt_rate - 0.0015).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_default_2025_kosdaq_rural_tax_rate() {
+        let model = KoreanTransactionCostModel::default_2025();
+        let rates = model.get_tax_rates_for_date(20250101, KoreaMarket::Kosdaq).unwrap();
+        assert!((rates.rural_tax_rate - 0.0000).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_default_2025_pre2023_kospi_stt_rate() {
+        let model = KoreanTransactionCostModel::default_2025();
+        let rates = model.get_tax_rates_for_date(20220101, KoreaMarket::Kospi).unwrap();
+        assert!((rates.stt_rate - 0.0010).abs() < 1e-10);
+    }
+
+    #[test]
+    fn test_default_2025_commission_bps() {
+        let model = KoreanTransactionCostModel::default_2025();
+        assert!((model.commission_bps - 5.0).abs() < 1e-10);
+        assert_eq!(model.min_commission_krw, 0);
+    }
+
+    #[test]
+    fn test_total_fee_krw_buy_kospi_2025() {
+        let model = KoreanTransactionCostModel::default_2025();
+        let fee = model.total_fee_krw(10_000_000, Side::Buy, 20250615, KoreaMarket::Kospi).unwrap();
+        assert_eq!(fee, 5000);
+    }
+
+    #[test]
+    fn test_total_fee_krw_sell_kospi_2025() {
+        let model = KoreanTransactionCostModel::default_2025();
+        let fee = model.total_fee_krw(10_000_000, Side::Sell, 20250615, KoreaMarket::Kospi).unwrap();
+        assert_eq!(fee, 20000);
+    }
+
+    #[test]
+    fn test_total_fee_krw_sell_kosdaq_2025() {
+        let model = KoreanTransactionCostModel::default_2025();
+        let fee = model.total_fee_krw(10_000_000, Side::Sell, 20250615, KoreaMarket::Kosdaq).unwrap();
+        assert_eq!(fee, 20000);
     }
 }
