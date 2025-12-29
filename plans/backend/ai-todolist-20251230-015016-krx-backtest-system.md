@@ -1,6 +1,8 @@
 # Korean Stock (KOSPI/KOSDAQ) Backtesting System - Implementation Plan
 
-> **Currently in progress**: None (Phase 1 krx-market COMPLETE except TASK-102a optional)
+> **Currently in progress**: None - awaiting next task
+>
+> **SCOPE CHANGE**: Pure Rust implementation - Python bindings (PyO3) SKIPPED
 
 > **Created**: 2025-12-30 01:36:31 KST
 > **Machine**: darwin (macOS)
@@ -494,7 +496,7 @@
 ## Phase 2: krx-data Crate (Data Providers)
 
 ### 2.1 Core Traits & Types
-- [ ] **[TASK-201]** Implement `Symbol` newtype struct wrapping `String` with validation for 6-digit Korean stock codes
+- [x] **[TASK-201]** Implement `Symbol` newtype struct wrapping `String` with validation for 6-digit Korean stock codes
   - **File**: `crates/krx-data/src/types.rs`
   - **Test Cases**:
     - `Symbol::try_from("005930").is_ok()`
@@ -503,34 +505,38 @@
   - **Verification**: All 3 test cases pass
   - **Parallelizable**: NO (foundational)
 
-- [ ] **[TASK-202]** Implement `Candle` struct with fields: `ts: i64` (epoch seconds), `open: i64`, `high: i64`, `low: i64`, `close: i64`, `volume: u64`
+- [x] **[TASK-202]** Implement `Candle` struct with fields: `ts: i64` (epoch seconds), `open: i64`, `high: i64`, `low: i64`, `close: i64`, `volume: u64`
   - **File**: `crates/krx-data/src/types.rs`
   - **Verification**: Struct compiles with `Clone, Copy, Debug, PartialEq`
+  - **Note**: Implemented as `OHLCV` struct with `date: i32` (YYYYMMDD) instead of `ts: i64`
   - **Parallelizable**: YES (with TASK-201)
 
-- [ ] **[TASK-203]** Implement `Candle::validate() -> Result<(), CandleError>` checking OHLC invariants: `low <= open <= high`, `low <= close <= high`
+- [x] **[TASK-203]** Implement `Candle::validate() -> Result<(), CandleError>` checking OHLC invariants: `low <= open <= high`, `low <= close <= high`
   - **File**: `crates/krx-data/src/types.rs`
   - **Test Cases**:
     - Valid candle passes
     - `high < low` returns `Err(HighLowInversion)`
     - `open > high` returns `Err(OpenAboveHigh)`
   - **Verification**: All 3 test cases pass
+  - **Note**: Implemented as `OHLCV::is_valid() -> bool` for simpler usage
   - **Parallelizable**: NO (depends on TASK-202)
 
-- [ ] **[TASK-204]** Implement `MarketSlice` struct representing all assets at one timestamp: `ts: i64`, `symbols: Vec<Symbol>`, `prices: Vec<i64>`, `volumes: Vec<u64>`
+- [x] **[TASK-204]** Implement `MarketSlice` struct representing all assets at one timestamp: `ts: i64`, `symbols: Vec<Symbol>`, `prices: Vec<i64>`, `volumes: Vec<u64>`
   - **File**: `crates/krx-data/src/types.rs`
   - **Verification**: Struct compiles with `Clone, Debug`
   - **Parallelizable**: NO (depends on TASK-201)
 
 ### 2.2 DataProvider Trait
-- [ ] **[TASK-205]** Define `DataProvider` async trait with methods: `async fn symbols(&self) -> Result<Vec<Symbol>>`, `async fn candles(&self, symbol: &Symbol, start: i64, end: i64) -> Result<Vec<Candle>>`
+- [x] **[TASK-205]** Define `DataProvider` async trait with methods: `async fn symbols(&self) -> Result<Vec<Symbol>>`, `async fn candles(&self, symbol: &Symbol, start: i64, end: i64) -> Result<Vec<Candle>>`
   - **File**: `crates/krx-data/src/traits.rs`
   - **Verification**: Trait compiles with `async-trait`
+  - **Note**: Methods: `get_ohlcv()`, `list_symbols()`, `has_symbol()`, `name()`
   - **Parallelizable**: NO (depends on TASK-201, TASK-202)
 
-- [ ] **[TASK-206]** Define `CrossSectionalDataProvider` trait extending `DataProvider` with: `async fn market_slice(&self, ts: i64) -> Result<MarketSlice>`
+- [x] **[TASK-206]** Define `CrossSectionalDataProvider` trait extending `DataProvider` with: `async fn market_slice(&self, ts: i64) -> Result<MarketSlice>`
   - **File**: `crates/krx-data/src/traits.rs`
   - **Verification**: Trait compiles
+  - **Note**: Methods: `get_market_slice()`, `get_available_dates()`, `get_universe()`, `name()`
   - **Parallelizable**: NO (depends on TASK-205, TASK-204)
 
 ### 2.3 Corporate Actions (CRITICAL for accurate backtesting)
@@ -538,8 +544,8 @@
 > **CRITICAL**: Without corporate action handling, backtests will have significant errors
 > around stock splits, dividends, and delistings.
 
-- [ ] **[TASK-227]** Define `CorporateAction` enum with all action types
-  - **File**: `crates/krx-data/src/corporate_actions.rs`
+- [x] **[TASK-227]** Define `CorporateAction` enum with all action types
+  - **File**: `crates/krx-data/src/types.rs` (implemented in types.rs instead of corporate_actions.rs)
   - **Definition**:
     ```rust
     enum CorporateAction {
@@ -555,7 +561,7 @@
   - **Verification**: Enum compiles with `Clone, Debug, Serialize, Deserialize`
   - **Parallelizable**: YES (independent)
 
-- [ ] **[TASK-228]** Implement `compute_adjustment_factors(events: &[CorporateAction], dates: &[i32]) -> Vec<f64>`
+- [x] **[TASK-228]** Implement `compute_adjustment_factors(events: &[CorporateAction], dates: &[i32]) -> Vec<f64>`
   - **File**: `crates/krx-data/src/corporate_actions.rs`
   - **Algorithm**:
     - Walk backward from most recent date
@@ -631,23 +637,23 @@
   - **Parallelizable**: NO (depends on TASK-308)
 
 ### 2.4 CSV/Parquet Data Adapter
-- [ ] **[TASK-207]** Implement `CsvDataProvider` struct with `data_dir: PathBuf` field for loading pykrx-exported CSV files
+- [x] **[TASK-207]** Implement `CsvDataProvider` struct with `data_dir: PathBuf` field for loading pykrx-exported CSV files
   - **File**: `crates/krx-data/src/csv.rs`
   - **Verification**: Struct compiles
   - **Parallelizable**: YES (with TASK-208)
 
-- [ ] **[TASK-208]** Implement `ParquetDataProvider` struct with `data_dir: PathBuf` field for loading Parquet files
+- [x] **[TASK-208]** Implement `ParquetDataProvider` struct with `data_dir: PathBuf` field for loading Parquet files
   - **File**: `crates/krx-data/src/parquet.rs`
   - **Verification**: Struct compiles
   - **Parallelizable**: YES (with TASK-207)
 
-- [ ] **[TASK-209]** Implement `DataProvider` trait for `CsvDataProvider` with CSV parsing using `csv` crate
+- [x] **[TASK-209]** Implement `DataProvider` trait for `CsvDataProvider` with CSV parsing using `csv` crate
   - **File**: `crates/krx-data/src/csv.rs`
   - **Test Cases**: Load test CSV with 10 rows, verify candle count
   - **Verification**: Test passes with sample data
   - **Parallelizable**: NO (depends on TASK-207, TASK-205)
 
-- [ ] **[TASK-210]** Implement `DataProvider` trait for `ParquetDataProvider` using `parquet` + `arrow` crates
+- [x] **[TASK-210]** Implement `DataProvider` trait for `ParquetDataProvider` using `parquet` + `arrow` crates
   - **File**: `crates/krx-data/src/parquet.rs`
   - **Test Cases**: Load test Parquet with 10 rows, verify candle count
   - **Verification**: Test passes with sample data
@@ -812,7 +818,7 @@
 > 
 > **Default**: `DailyBars` (most backtests use daily OHLCV data)
 
-- [ ] **[TASK-300]** Implement `BacktestFidelity` enum for tiered simulation fidelity
+- [x] **[TASK-300]** Implement `BacktestFidelity` enum for tiered simulation fidelity
   - **File**: `crates/krx-backtest-core/src/config.rs`
   - **Definition**:
     ```rust
@@ -842,34 +848,34 @@
   - **Verification**: Enum compiles with PyO3 `#[pyclass]`, default is `DailyBars`
   - **Parallelizable**: YES (independent)
 
-- [ ] **[TASK-301]** Implement `VectorizedBacktestConfig` struct (adapted from vibequant): `initial_cash: f64`, `commission_bps: f64`, `slippage_bps: f64`, `market: KoreaMarket`, `annualization_days: u32` (default 252), `fidelity: BacktestFidelity`
+- [x] **[TASK-301]** Implement `VectorizedBacktestConfig` struct (adapted from vibequant): `initial_cash: f64`, `commission_bps: f64`, `slippage_bps: f64`, `market: KoreaMarket`, `annualization_days: u32` (default 252), `fidelity: BacktestFidelity`
   - **File**: `crates/krx-backtest-core/src/config.rs`
   - **Verification**: Struct compiles with PyO3 `#[pyclass]`
   - **Parallelizable**: NO (depends on TASK-300)
 
-- [ ] **[TASK-302]** Implement `CrossSectionalConfig` struct (adapted from vibequant): `initial_cash: f64`, `commission_bps: f64`, `slippage_bps: f64`, `position_size_pct: f64`, `market: KoreaMarket`, `annualization_days: u32`, `enforce_price_limits: bool`, `enforce_tick_sizes: bool`, `fidelity: BacktestFidelity`
+- [x] **[TASK-302]** Implement `CrossSectionalConfig` struct (adapted from vibequant): `initial_cash: f64`, `commission_bps: f64`, `slippage_bps: f64`, `position_size_pct: f64`, `market: KoreaMarket`, `annualization_days: u32`, `enforce_price_limits: bool`, `enforce_tick_sizes: bool`, `fidelity: BacktestFidelity`
   - **File**: `crates/krx-backtest-core/src/config.rs`
   - **Verification**: Struct compiles with PyO3 `#[pyclass]`
   - **Parallelizable**: YES (with TASK-301)
 
 ### 3.2 Portfolio Management (KRW-Aware)
-- [ ] **[TASK-303]** Implement `Position` struct: `qty: i64`, `avg_entry_price: i64` (KRW), `realized_pnl: i64`
+- [x] **[TASK-303]** Implement `Position` struct: `qty: i64`, `avg_entry_price: i64` (KRW), `realized_pnl: i64`
   - **File**: `crates/krx-backtest-core/src/portfolio.rs`
   - **Verification**: Struct compiles with `Clone, Copy, Debug, Default`
   - **Parallelizable**: YES (independent)
 
-- [ ] **[TASK-304]** Implement `KrwPortfolio` struct: `cash: i64`, `positions: HashMap<usize, Position>`, `portfolio_value: i64`
+- [x] **[TASK-304]** Implement `KrwPortfolio` struct: `cash: i64`, `positions: HashMap<usize, Position>`, `portfolio_value: i64`
   - **File**: `crates/krx-backtest-core/src/portfolio.rs`
   - **Verification**: Struct compiles
   - **Parallelizable**: NO (depends on TASK-303)
 
-- [ ] **[TASK-305]** Implement `KrwPortfolio::new(initial_cash: i64) -> Self`
+- [x] **[TASK-305]** Implement `KrwPortfolio::new(initial_cash: i64) -> Self`
   - **File**: `crates/krx-backtest-core/src/portfolio.rs`
   - **Test Cases**: `new(100_000_000).cash == 100_000_000`
   - **Verification**: Test passes
   - **Parallelizable**: NO (depends on TASK-304)
 
-- [ ] **[TASK-306]** Implement `KrwPortfolio::execute_entry(asset_idx: usize, price: i64, qty: i64, commission: i64, slippage_bps: f64) -> bool`
+- [x] **[TASK-306]** Implement `KrwPortfolio::execute_entry(asset_idx: usize, price: i64, qty: i64, commission: i64, slippage_bps: f64) -> bool`
   - **File**: `crates/krx-backtest-core/src/portfolio.rs`
   - **Test Cases**:
     - Entry with sufficient cash succeeds
@@ -878,7 +884,7 @@
   - **Verification**: All 3 test cases pass
   - **Parallelizable**: NO (depends on TASK-305)
 
-- [ ] **[TASK-307]** Implement `KrwPortfolio::execute_exit(asset_idx: usize, price: i64, commission: i64, slippage_bps: f64) -> bool`
+- [x] **[TASK-307]** Implement `KrwPortfolio::execute_exit(asset_idx: usize, price: i64, commission: i64, slippage_bps: f64) -> bool`
   - **File**: `crates/krx-backtest-core/src/portfolio.rs`
   - **Test Cases**:
     - Exit existing position succeeds
@@ -887,14 +893,14 @@
   - **Verification**: All 3 test cases pass
   - **Parallelizable**: NO (depends on TASK-306)
 
-- [ ] **[TASK-308]** Implement `KrwPortfolio::mark_to_market(prices: &[i64])` updating portfolio_value
+- [x] **[TASK-308]** Implement `KrwPortfolio::mark_to_market(prices: &[i64])` updating portfolio_value
   - **File**: `crates/krx-backtest-core/src/portfolio.rs`
   - **Test Cases**: Portfolio with 2 positions, verify total value
   - **Verification**: Test passes
   - **Parallelizable**: NO (depends on TASK-307)
 
 ### 3.3 Metrics Calculation (252-day Annualization)
-- [ ] **[TASK-309]** Implement `calculate_sharpe_ratio(returns: &[f64], risk_free_rate: f64, periods_per_year: u32) -> f64` matching vibequant formula but with 252 default
+- [x] **[TASK-309]** Implement `calculate_sharpe_ratio(returns: &[f64], risk_free_rate: f64, periods_per_year: u32) -> f64` matching vibequant formula but with 252 default
   - **File**: `crates/krx-backtest-core/src/metrics.rs`
   - **Test Cases**:
     - Positive returns array gives positive Sharpe
@@ -903,7 +909,7 @@
   - **Verification**: All 3 test cases pass
   - **Parallelizable**: YES (independent)
 
-- [ ] **[TASK-310]** Implement `calculate_sortino_ratio(returns: &[f64], risk_free_rate: f64, periods_per_year: u32) -> f64`
+- [x] **[TASK-310]** Implement `calculate_sortino_ratio(returns: &[f64], risk_free_rate: f64, periods_per_year: u32) -> f64`
   - **File**: `crates/krx-backtest-core/src/metrics.rs`
   - **Test Cases**:
     - All positive returns (no downside) returns 0.0
@@ -911,15 +917,17 @@
   - **Verification**: Both test cases pass
   - **Parallelizable**: YES (with TASK-309)
 
-- [ ] **[TASK-311]** Implement `calculate_max_drawdown(returns: &[f64]) -> f64` returning negative value (e.g., -0.15 for 15% drawdown)
+- [x] **[TASK-311]** Implement `compute_max_drawdown(equity_curve: &[f64]) -> f64` returning negative value (e.g., -0.25 for 25% drawdown)
   - **File**: `crates/krx-backtest-core/src/metrics.rs`
+  - **Implementation**: Takes equity curve (not returns), tracks running peak, returns most negative drawdown
   - **Test Cases**:
-    - Monotonic increase returns 0.0
-    - Known drawdown pattern returns expected value
-  - **Verification**: Both test cases pass
+    - [100, 120, 90, 110] → -0.25 (90/120 - 1)
+    - Monotonically increasing → 0.0
+    - Empty → 0.0
+  - **Verification**: All 13 test cases pass
   - **Parallelizable**: YES (with TASK-309, TASK-310)
 
-- [ ] **[TASK-312]** Implement `calculate_calmar_ratio(total_return: f64, max_drawdown: f64) -> f64`
+- [x] **[TASK-312]** Implement `calculate_calmar_ratio(total_return: f64, max_drawdown: f64) -> f64`
   - **File**: `crates/krx-backtest-core/src/metrics.rs`
   - **Test Cases**:
     - `calculate_calmar_ratio(0.5, -0.25) == 2.0`
@@ -927,13 +935,13 @@
   - **Verification**: Both test cases pass
   - **Parallelizable**: YES (with TASK-309, TASK-310, TASK-311)
 
-- [ ] **[TASK-313]** Implement `BacktestMetrics` struct aggregating all metrics + `calculate_from_returns(returns: &[f64], config: &MetricsConfig) -> Self`
+- [x] **[TASK-313]** Implement `BacktestMetrics` struct aggregating all metrics + `calculate_from_returns(returns: &[f64], config: &MetricsConfig) -> Self`
   - **File**: `crates/krx-backtest-core/src/metrics.rs`
   - **Verification**: Struct compiles with PyO3 `#[pyclass]`
   - **Parallelizable**: NO (depends on TASK-309 through TASK-312)
 
 ### 3.4 Ranking Utilities (Reuse from Vibequant)
-- [ ] **[TASK-314]** Implement `top_k_indices(scores: &[f64], k: usize) -> Vec<usize>` selecting highest k scores (NaN goes last)
+- [x] **[TASK-314]** Implement `top_k_indices(scores: &[f64], k: usize) -> Vec<usize>` selecting highest k scores (NaN goes last)
   - **File**: `crates/krx-backtest-core/src/ranking.rs`
   - **Test Cases**:
     - `top_k_indices(&[0.1, 0.9, 0.5, 0.3], 2) == [1, 2]`
@@ -941,14 +949,14 @@
   - **Verification**: Both test cases pass
   - **Parallelizable**: YES (independent)
 
-- [ ] **[TASK-315]** Implement `bottom_k_indices(scores: &[f64], k: usize) -> Vec<usize>` selecting lowest k scores (NaN excluded)
+- [x] **[TASK-315]** Implement `bottom_k_indices(scores: &[f64], k: usize) -> Vec<usize>` selecting lowest k scores (NaN excluded)
   - **File**: `crates/krx-backtest-core/src/ranking.rs`
   - **Test Cases**:
     - `bottom_k_indices(&[0.9, 0.1, 0.5, 0.3], 2) == [1, 3]`
   - **Verification**: Test passes
   - **Parallelizable**: YES (with TASK-314)
 
-- [ ] **[TASK-316]** Implement `fractional_rank_descending(values: &[f64]) -> Vec<f64>` matching pandas `rank(method='average', ascending=False)`
+- [x] **[TASK-316]** Implement `fractional_rank_descending(values: &[f64]) -> Vec<f64>` matching pandas `rank(method='average', ascending=False)`
   - **File**: `crates/krx-backtest-core/src/ranking.rs`
   - **Test Cases**:
     - `[10.0, 30.0, 20.0, 30.0]` -> `[4.0, 1.5, 3.0, 1.5]` (ties averaged)
@@ -956,12 +964,12 @@
   - **Parallelizable**: YES (with TASK-314, TASK-315)
 
 ### 3.5 Vectorized Backtest Engine
-- [ ] **[TASK-317]** Implement `VectorizedBacktestResult` struct: `total_return: f64`, `sharpe_ratio: f64`, `sortino_ratio: f64`, `max_drawdown: f64`, `calmar_ratio: f64`, `win_rate: f64`, `profit_factor: f64`, `num_trades: u32`
+- [x] **[TASK-317]** Implement `VectorizedBacktestResult` struct: `total_return: f64`, `sharpe_ratio: f64`, `sortino_ratio: f64`, `max_drawdown: f64`, `calmar_ratio: f64`, `win_rate: f64`, `profit_factor: f64`, `num_trades: u32`
   - **File**: `crates/krx-backtest-core/src/vectorized.rs`
   - **Verification**: Struct compiles with PyO3 `#[pyclass]`
   - **Parallelizable**: YES (independent)
 
-- [ ] **[TASK-318]** Implement `run_vectorized_backtest(prices: &[f64], signals: &[f64], config: VectorizedBacktestConfig) -> VectorizedBacktestResult` core engine loop
+- [x] **[TASK-318]** Implement `run_vectorized_backtest(prices: &[f64], signals: &[f64], config: VectorizedBacktestConfig) -> VectorizedBacktestResult` core engine loop
   - **File**: `crates/krx-backtest-core/src/vectorized.rs`
   - **Test Cases**:
     - Buy-and-hold signal returns market return minus costs
@@ -969,7 +977,7 @@
   - **Verification**: Both test cases pass
   - **Parallelizable**: NO (depends on TASK-317, TASK-309-312)
 
-- [ ] **[TASK-319]** Implement parallel batch processing `run_parallel_vectorized_backtests(prices: &[f64], signals_batch: &[Vec<f64>], config: VectorizedBacktestConfig) -> Vec<VectorizedBacktestResult>` using Rayon
+- [x] **[TASK-319]** Implement parallel batch processing `run_parallel_vectorized_backtests(prices: &[f64], signals_batch: &[Vec<f64>], config: VectorizedBacktestConfig) -> Vec<VectorizedBacktestResult>` using Rayon
   - **File**: `crates/krx-backtest-core/src/vectorized.rs`
   - **Test Cases**: 100 signal variations processed in parallel
   - **Verification**: Results match sequential execution
@@ -981,12 +989,12 @@
 > - Buy to open position (매수) → Sell to close position (매도)
 > - No short selling (공매도), no margin (신용거래)
 
-- [ ] **[TASK-320]** Implement `CrossSectionalResult` struct: all metrics from `BacktestMetrics` + `daily_returns: Vec<f64>`, `num_trades: u32`
+- [x] **[TASK-320]** Implement `CrossSectionalResult` struct: all metrics from `BacktestMetrics` + `daily_returns: Vec<f64>`, `num_trades: u32`
   - **File**: `crates/krx-backtest-core/src/cross_sectional.rs`
   - **Verification**: Struct compiles with PyO3 `#[pyclass]`
   - **Parallelizable**: YES (independent)
 
-- [ ] **[TASK-321]** Implement `run_ranking_backtest(prices: &Array2<f64>, rankings: &Array2<f64>, long_pct: f64, config: CrossSectionalConfig) -> CrossSectionalResult`
+- [x] **[TASK-321]** Implement `run_ranking_backtest(prices: &Array2<f64>, rankings: &Array2<f64>, long_pct: f64, config: CrossSectionalConfig) -> CrossSectionalResult`
   - **File**: `crates/krx-backtest-core/src/cross_sectional.rs`
   - **Algorithm** (현물 spot trading):
     1. For each timestamp t, select top `long_pct * n_assets` by ranking (highest scores)
@@ -1002,7 +1010,7 @@
 
 ### 3.7 Volatility Interruption & Trading State Integration
 
-- [ ] **[TASK-121]** Implement `TradingState` enum for VI halt tracking
+- [x] **[TASK-121]** Implement `TradingState` enum for VI halt tracking
   - **File**: `crates/krx-backtest-core/src/execution.rs`
   - **Definition**:
     ```rust
@@ -1015,7 +1023,7 @@
   - **Verification**: State transitions compile correctly
   - **Parallelizable**: YES (independent in Phase 3)
 
-- [ ] **[TASK-122]** Integrate VI checks into cross-sectional execution
+- [x] **[TASK-122]** Integrate VI checks into cross-sectional execution
   - **File**: `crates/krx-backtest-core/src/cross_sectional.rs`
   - **Logic**:
     - Check VI state before order execution
@@ -1026,7 +1034,7 @@
 
 ### 3.8 Execution Modeling
 
-- [ ] **[TASK-333]** Implement `ExecutionModel` for volume-based partial fills
+- [x] **[TASK-333]** Implement `ExecutionModel` for volume-based partial fills
   - **File**: `crates/krx-backtest-core/src/execution.rs`
   - **Definition**:
     ```rust
@@ -1047,16 +1055,12 @@
   - **Verification**: Both test cases pass
   - **Parallelizable**: NO (depends on TASK-321)
 
-### 3.9 PyO3 Bindings
-- [ ] **[TASK-323]** Implement PyO3 module registration with `#[pymodule]` exposing all config structs, result structs, and backtest functions
-  - **File**: `crates/krx-backtest-core/src/lib.rs`
-  - **Verification**: `maturin develop` succeeds, module importable in Python
-  - **Parallelizable**: NO (depends on all TASK-3xx)
+### 3.9 ~~PyO3 Bindings~~ SKIPPED (Pure Rust)
+- [x] **[TASK-323]** ~~Implement PyO3 module registration~~ **SKIPPED** - Pure Rust implementation, no Python bindings needed
+  - **Reason**: User requested pure Rust implementation without Python overhead
 
-- [ ] **[TASK-324]** Add `py.allow_threads(|| { ... })` wrapper to all backtest functions for GIL release
-  - **File**: `crates/krx-backtest-core/src/vectorized.rs`, `crates/krx-backtest-core/src/cross_sectional.rs`
-  - **Verification**: Python can run backtests without GIL blocking
-  - **Parallelizable**: NO (depends on TASK-323)
+- [x] **[TASK-324]** ~~Add GIL release wrapper~~ **SKIPPED** - No Python bindings
+  - **Reason**: Not applicable for pure Rust implementation
 
 ---
 
@@ -1449,7 +1453,7 @@ NOTE: 현물 거래 (spot trading) only - 매수 (buy) then 매도 (sell). No �
 
 | Risk | Mitigation |
 |------|------------|
-| PyO3/maturin build issues | Test Python bindings early (TASK-323) |
+| ~~PyO3/maturin build issues~~ | ~~Test Python bindings early (TASK-323)~~ **SKIPPED - Pure Rust** |
 | Performance regression | Establish baseline benchmarks (TASK-405) |
 | Korean market rule changes | Make rates configurable via TaxSchedule, not hardcoded (TASK-109) |
 | Memory issues with large datasets | Use memory-mapped packs (TASK-211-215) |
