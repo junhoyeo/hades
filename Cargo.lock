@@ -1169,6 +1169,8 @@ dependencies = [
  "async-trait",
  "chrono",
  "parquet",
+ "serde",
+ "serde_json",
  "thiserror",
  "tokio",
 ]

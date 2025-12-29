@@ -7,6 +7,10 @@ edition.workspace = true
 tokio.workspace = true
 thiserror.workspace = true
 chrono.workspace = true
+serde.workspace = true
 async-trait = "0.1"
 parquet = "54"
 arrow = "54"
+
+[dev-dependencies]
+serde_json.workspace = true
