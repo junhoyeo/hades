@@ -1624,7 +1624,189 @@ Time taken: ~5 minutes
 
 Time taken: ~8 minutes
 
-[2025-12-30 13:13] - Remove PyO3 code from vectorized.rs
+[2025-12-30 18:47] - Modify leader_blind_backtest.rs for WEEKLY rotation
+
+### DISCOVERED ISSUES
+- None. The existing monthly rotation code was well-structured and easy to modify.
+
+### IMPLEMENTATION DECISIONS
+- Changed rotation period from MONTHLY to WEEKLY:
+  - Monthly: 4 periods (Sep, Oct, Nov, Dec)
+  - Weekly: ~18 periods (Sep 1 - Dec 29)
+- Adjusted LOOKBACK_DAYS from 20 to 5 for shorter-term signals
+- Created `generate_weekly_periods(start_date, end_date)` function:
+  - Generates weekly periods from Monday to Friday
+  - Uses chrono for date manipulation
+  - Uses KrxCalendar to check trading days
+- Created helper functions:
+  - `date_to_i32(NaiveDate) -> i32` - convert to YYYYMMDD
+  - `i32_to_date(i32) -> Option<NaiveDate>` - parse YYYYMMDD
+  - `first_trading_day_in_range(start, end) -> i32`
+  - `last_trading_day_in_range(start, end) -> i32`
+- Renamed `TradeResult.month` to `TradeResult.period` for generality
+- Updated output headers and labels for weekly context
+- Added chrono as dev-dependency in Cargo.toml
+- Added example entries for leader_blind_backtest, leader_follower_strategy, high_beta_rotation
+
+### VERIFICATION RESULTS
+- Ran: `cargo check --example leader_blind_backtest` - SUCCESS
+- Ran: `cargo run --example leader_blind_backtest --release` - SUCCESS
+  - 18 weekly periods executed
+  - Best weekly strategy: Momentum + GapDown at +107.62%
+  - Random baseline: +67.60%
+  - 7/25 strategies beat random
+  - 0/25 strategies beat Monthly Oracle (+615.07%)
+- Ran: `cargo test --package krx-backtest-core` - 153 tests passed
+
+### KEY FINDINGS: WEEKLY vs MONTHLY ROTATION
+
+| Metric | Weekly | Monthly |
+|--------|--------|---------|
+| Periods | 18 weeks | 4 months |
+| Best Return | +107.62% | +180.00% |
+| Lookback | 5 days | 20 days |
+| Beats Random | 7/25 | 21/25 |
+
+**Conclusion**: Monthly rotation significantly outperforms weekly rotation for this dataset:
+- Longer holding periods capture larger moves
+- Fewer trades = lower transaction costs
+- Weekly rotation may work better in mean-reverting markets
+
+### LEARNINGS
+- chrono::Duration::days() for date arithmetic
+- Weekday::num_days_from_monday() for week alignment
+- KrxCalendar::is_trading_day() for holiday checking
+- Weekly rotation trades more frequently but captures smaller moves
+- In trending markets, longer holding periods (monthly) outperform shorter (weekly)
+
+Time taken: ~15 minutes
+
+
+### BACKTEST EXECUTION SUMMARY
+
+**Setup:**
+- Period: September 1 - December 29, 2025
+- Universe: 12 tradeable stocks (excluding KODEX200 benchmark)
+- Selection K: 1 stock per month
+- Holding: Full month (entry at selection day, exit at month end)
+
+### COMPLETE RESULTS (25 Strategy Combinations)
+
+| Rank | Selection | Entry | Return | vs Oracle | vs Random |
+|------|-----------|-------|--------|-----------|-----------|
+| 1 | **Volume** | Day1 | **+180.00%** | -435.07% | +166.25% |
+| 2 | Volume | 2UpDays | +153.91% | -461.16% | +140.16% |
+| 3 | Volume | Day3 | +136.73% | -478.34% | +122.98% |
+| 4 | MeanRev | Day1 | +100.89% | -514.18% | +87.14% |
+| 5 | MeanRev | 2UpDays | +86.80% | -528.26% | +73.06% |
+| 6 | Volume | GapDown | +86.31% | -528.76% | +72.56% |
+| 7 | MeanRev | Day3 | +86.05% | -529.01% | +72.30% |
+| 8 | Volume | Pullback | +78.93% | -536.14% | +65.18% |
+| 9 | Momentum | Day1 | +65.77% | -549.30% | +52.02% |
+| 10 | RelStrength | Day1 | +65.77% | -549.30% | +52.02% |
+| ... | ... | ... | ... | ... | ... |
+| 21 | Random | 2UpDays | +15.99% | -599.07% | +2.25% |
+| 22 | **Random** | **Day1** | **+13.75%** | -601.32% | **0.00%** |
+| 23 | Random | Day3 | +13.35% | -601.72% | -0.40% |
+| 24 | Random | GapDown | +6.96% | -608.10% | -6.79% |
+| 25 | Random | Pullback | -3.70% | -618.76% | -17.44% |
+| --- | **ORACLE** | Day1 | **+615.07%** | --- | --- |
+
+### KEY FINDINGS
+
+1. **Volume-based selection was the clear winner** - All top 3 strategies used Volume selection
+2. **Day1 entry was optimal** - Early entry captured more upside
+3. **21/25 strategies beat random** - Signal-based selection provides meaningful edge
+4. **0/25 strategies beat oracle** - Perfect hindsight remains unattainable
+
+### SELECTION METHOD ANALYSIS
+
+**Volume Selection** (Best overall):
+- Stocks selected: PSK → 한미반도체 → 레인보우로보틱스 → 에스피지
+- Got December right (에스피지)!
+- Metric: Highest 20-day volume ratio
+
+**MeanRev Selection** (Second best):
+- Stocks selected: 심텍 → 신라젠 → 신라젠 → PSK
+- Got September right (심텍)!
+- Metric: Most oversold (furthest below 20-day high)
+
+**Momentum/RelStrength** (Identical picks):
+- Stocks selected: 원익IPS → 심텍 → SK하이닉스 → 에이비엘바이오
+- Got September and October right!
+- But overall return lower due to November/December misses
+
+**Oracle Selection** (Perfect hindsight):
+- 심텍 → SK하이닉스 → 에이비엘바이오 → 에스피지
+
+### QUANTIFIED INSIGHTS
+
+- **Cost of not knowing the future**: 435.07% (615.07% - 180.00%)
+- **Selection alpha of best strategy**: 166.25% (180.00% - 13.75%)
+- **Value of signal-based selection**: ~84% of strategies (21/25) beat random
+
+### IMPLEMENTATION LEARNINGS
+
+1. **Bias-free design** was critical:
+   - `assert_no_look_ahead()` validates selection only uses data where max_date < selection_date
+   - All selection methods use 20-day lookback ending BEFORE selection date
+
+2. **Volume signal effectiveness**:
+   - High relative volume indicates market interest/momentum
+   - Volume spikes often precede price moves
+
+3. **Mean reversion worked but inconsistent**:
+   - Caught 심텍's September rally (+74% from oversold)
+   - But repeated 신라젠 pick in Oct/Nov showed signal persistence issue
+
+### FILES CREATED
+
+- `/Users/junhoyeo/hades-2/crates/krx-backtest-core/examples/leader_blind_backtest.rs` (~570 lines)
+- Plan file: `/Users/junhoyeo/hades-2/plans/leader-blind-backtest-plan.md`
+
+### NEXT STEPS FOR IMPROVEMENT
+
+1. **Test Volume + other universes**: Does volume work on different stock sets?
+2. **Test K > 1**: Multi-stock portfolios with volume selection
+3. **Add sector constraints**: Prevent sector concentration
+4. **Combine signals**: Volume + Momentum hybrid selection
+5. **Test exit timing**: Exit on Week 3 instead of month end
+
+---
+
+
+### DISCOVERED ISSUES
+- 5 compilation errors in leader_follower_strategy.rs:
+  1. Line 148: Missing lifetime specifiers in closure type
+  2. Lines 137, 183, 185: Type mismatch between i32 and i64 for dates
+
+### IMPLEMENTATION DECISIONS
+- Changed execute_trade return type from `Option<(i64, i64, i64, i64, i64, f64)>` to `Option<(i32, i64, i32, i64, i64, f64)>`
+  - First element (entry_date): i64 → i32 to match OHLCV.date type
+  - Third element (exit_date): i64 → i32 to match OHLCV.date type
+  - This way, TradeResult struct fields (entry_date: i32, exit_date: i32) match the return type
+- Added `for<'a>` higher-ranked trait bound to closure type:
+  - Before: `F: Fn(&SectorPair, &[OHLCV], &[OHLCV]) -> (&StockInfo, &[OHLCV])`
+  - After: `F: for<'a> Fn(&'a SectorPair, &'a [OHLCV], &'a [OHLCV]) -> (&'a StockInfo, &'a [OHLCV])`
+  - This tells the compiler that the lifetimes of return references are tied to input references
+
+### PROBLEMS FOR NEXT TASKS
+- None. File compiles successfully.
+
+### VERIFICATION RESULTS
+- Ran: `cargo check --example leader_follower_strategy` - SUCCESS with ZERO errors
+  - 2 warnings only (unused variable, dead code) - not compilation errors
+- Ran: `cargo run --example leader_follower_strategy --release` - SUCCESS
+  - Example executes correctly and produces expected output
+  - Strategy comparison output visible, trades executed
+
+### LEARNINGS
+- OHLCV.date field in krx-data is i32 (YYYYMMDD format)
+- When returning references from closures, use `for<'a>` higher-ranked trait bounds
+- TradeResult struct dates should match OHLCV.date type for seamless assignment
+
+Time taken: ~3 minutes
+
 
 ### DISCOVERED ISSUES
 - Task has conflicting requirements:
@@ -1671,6 +1853,71 @@ Time taken: ~8 minutes
 
 Time taken: ~8 minutes
 
+[2025-12-30 14:30] - 2등주 매매 (Leader-Follower) Strategy Research
+
+### CONCEPT FROM KOREAN TRADING (파이낸스데일리 Article)
+
+**2등주 매매 (Second-tier stock trading / Pair trading / 짝짓기 매매)**
+
+The principle:
+1. When a market theme/catalyst emerges, multiple related stocks form a "theme group"
+2. The **대장주** (leader stock, 1등주) moves first and fastest
+3. The **2등주** (second-tier stock) follows the leader with a slight delay
+4. Strategy: When the leader hits limit-up (상한가), buy the 2등주 as it starts rising
+5. Exit quickly (1-5 minutes) for profit, or exit immediately if the leader falls from limit-up
+
+**Example from article (Alaska LNG theme, March 2025):**
+- 대장주: 동양철관 (hits 상한가 at 11:22)
+- 2등주: 하이스틸 (additional rise at 11:26, 4 minutes later)
+- Trading window: 1-5 minutes
+
+### ADAPTATION TO MONTHLY ROTATION STRATEGY
+
+**Key Insight**: The core concept can apply to monthly sector rotation:
+- Instead of buying leader directly on Day 1, wait for **confirmation**
+- Entry timing based on leader showing strength
+- Potentially switch to 2등주 for higher remaining upside
+
+### TESTED VARIATIONS (vs +615.07% baseline)
+
+| Strategy | Concept | Result |
+|----------|---------|--------|
+| Leader Day 1 | BASELINE - buy leader on first day | +615.07% |
+| Leader +5% Confirm | Wait for leader to gain 5%, then enter | TBD |
+| 2등주 After Confirm | Buy follower after leader confirms 5% | TBD |
+| Leader Dip Entry | Wait for -2% dip before buying leader | TBD |
+| 2등주 Day 1 | Pure follower play from start | TBD |
+| Dynamic Switch +20% | Start with leader, switch to 2등주 at +20% | TBD |
+
+### SECTOR PAIRS FOR TESTING
+
+| Month | Leader (대장주) | Follower (2등주) |
+|-------|----------------|-----------------|
+| Sep | 심텍 (222800) | 한미반도체 (042700) |
+| Oct | SK하이닉스 (000660) | 원익IPS (240810) |
+| Nov | 에이비엘바이오 (298380) | 레고켐바이오 (141080) |
+| Dec | 에스피지 (058610) | 레인보우로보틱스 (277810) |
+
+### IMPLEMENTATION
+
+Created `crates/krx-backtest-core/examples/leader_follower_strategy.rs` with:
+- Multiple strategy variations
+- SectorPair struct with leader/follower definitions
+- Confirmation-based entry timing
+- Dynamic switching logic
+
+### NEXT STEPS
+
+1. Run the leader_follower_strategy example to get actual results
+2. If no strategy beats baseline, iterate with new ideas:
+   - More aggressive confirmation thresholds
+   - Week-based timing (buy Week 2 instead of Day 1)
+   - Combine with RSI/momentum signals
+   - Split allocation between leader and follower
+
+**GOAL**: Beat +615.07% baseline with a data-driven approach
+
+---
 
 ### DISCOVERED ISSUES
 - Cannot implement both `From<T>` and `TryFrom<T>` for same types due to Rust blanket impl conflict
@@ -1898,6 +2145,53 @@ Time taken: ~5 minutes
 - Korean terms: 액면분할 (split), 배당락일 (ex-dividend date), 유상증자 (rights offering)
 
 Time taken: ~5 minutes
+
+[2025-12-30 14:10] - Fix Look-Ahead Bias and Implement Comprehensive Strategy Testing
+
+### DISCOVERED ISSUES
+- **CRITICAL BUG FIXED**: `find_best_entry_day()` function (line 91) used `bar.low` for same-day entry decisions
+  - At market open, we CANNOT know the day's low - this is FUTURE DATA
+  - This was a look-ahead bias that would produce unrealistic backtest results
+- **Strategy 6** (line 281) used `bar.high` which is also future data for same-day decisions
+- Both issues completely removed in the rewrite
+
+### IMPLEMENTATION DECISIONS
+- Created 27 bias-free strategy variations across 6 categories:
+  1. Entry Timing (Day 1, 2, 3, 5, Mid-Month)
+  2. Gap/Momentum Based (Gap Down, Two Up Days, Pullback, Momentum Confirm)
+  3. Follower (2등주) Strategies
+  4. Split Entry (50/50, 33/33/33, Weekly DCA)
+  5. Timeframe Variations (Early Exit, Late Entry)
+  6. Combination Strategies (Gap OR Day 3, Adaptive, Volume-based)
+- All entry signals now use ONLY data available at decision time:
+  - At Day N open: Days 0..N-1 full OHLCV known, Day N ONLY open known
+  - NEVER use Day N's high, low, or close for Day N entry
+- Added explicit `#[allow(dead_code)]` for utility functions kept for future use
+- Fixed all compiler warnings
+
+### PROBLEMS FOR NEXT TASKS
+- Baseline (+615.07%) remains optimal for this dataset - no strategy beat it
+- This is correct behavior: Day 1 entry was already optimal
+- The look-ahead bias removal was successful; previous biased results were invalid
+
+### VERIFICATION RESULTS
+- Ran: `cargo build --example leader_follower_strategy --release` - SUCCESS, no warnings
+- Ran: `cargo run --example leader_follower_strategy --release` - SUCCESS
+  - 27 strategies tested
+  - Baseline: +615.07% (100M → 715.1M KRW)
+  - Best performer: Day 1 Entry (ties with 3-Day Down Reversal at 615.07%)
+  - No strategy beat the baseline (correct - baseline was already optimal)
+- Ran: `cargo test --package krx-backtest-core --lib` - 457 tests passed
+
+### LEARNINGS
+- **Look-ahead bias detection**: Any use of bar.low, bar.high, bar.close for SAME DAY entry decisions is look-ahead bias
+- **What is available at market open**: Only previous days' full OHLCV + current day's open price
+- **Gap calculation is bias-free**: `today_open vs yesterday_close` uses only known data
+- **Momentum confirmation is bias-free**: Wait for previous day's close to confirm, enter next day's open
+- **Baseline was already optimal**: For strongly trending markets, early entry captures most returns
+- **Strategy documentation**: BIAS-FREE comments are essential for proving correctness
+
+Time taken: ~15 minutes
 
 [2025-12-30 06:56] - [TASK-207 & TASK-209] Implement CsvDataProvider and DataProvider trait
 

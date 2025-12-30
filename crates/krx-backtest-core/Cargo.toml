@@ -15,7 +15,20 @@ thiserror.workspace = true
 krx-data = { path = "../krx-data" }
 krx-market = { path = "../krx-market" }
 tokio.workspace = true
+chrono.workspace = true
 
 [[example]]
 name = "monthly_rotation"
 path = "examples/monthly_rotation.rs"
+
+[[example]]
+name = "leader_blind_backtest"
+path = "examples/leader_blind_backtest.rs"
+
+[[example]]
+name = "leader_follower_strategy"
+path = "examples/leader_follower_strategy.rs"
+
+[[example]]
+name = "high_beta_rotation"
+path = "examples/high_beta_rotation.rs"

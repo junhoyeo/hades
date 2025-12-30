@@ -25,5 +25,5 @@ Thumbs.db
 .env
 .env.local
 
-# Data files (downloaded via sync_krx_data.py)
-data/
+# Data files - now tracked in git for reproducibility
+# (previously ignored, but useful to keep for backtest consistency)

@@ -1230,6 +1230,7 @@ dependencies = [
 name = "krx-backtest-core"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "krx-data",
  "krx-market",
  "ndarray",
