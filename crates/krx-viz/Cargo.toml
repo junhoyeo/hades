@@ -7,7 +7,7 @@ license = "MIT"
 
 [features]
 default = ["png"]
-png = ["plotters/bitmap_encoder"]
+png = ["plotters/bitmap_backend", "plotters/bitmap_encoder"]
 svg = ["plotters/svg_backend"]
 all-backends = ["png", "svg"]
 

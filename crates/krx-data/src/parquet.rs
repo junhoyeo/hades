@@ -260,10 +260,8 @@ impl ParquetDataProvider {
             let mut bar = OHLCV::new(date, open, high, low, close, volume);
 
             // Set amount if column exists and value is not null
-            if let Some(ref amount_arr) = amount_col {
-                if !amount_arr.is_null(i) {
-                    bar = bar.with_amount(amount_arr.value(i));
-                }
+            if let Some(ref amount_arr) = amount_col && !amount_arr.is_null(i) {
+                bar = bar.with_amount(amount_arr.value(i));
             }
 
             bars.push(bar);

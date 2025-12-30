@@ -2127,7 +2127,7 @@ pub mod trade_markers;
 
 ### Phase 1.5: Shared Infrastructure (Must complete before Phase 2)
 
-- [ ] **Task 5.5**: Implement render module with shared utilities
+- [x] **Task 5.5**: Implement render module with shared utilities
   - Size: M (Medium)
   - Parallelizable: NO (depends on Tasks 2, 5 for colors and config)
   - Files: src/render.rs
@@ -2140,7 +2140,7 @@ pub mod trade_markers;
     - Backend selection helper with feature gates
     - 9 tests pass
 
-- [ ] **Task 5.6**: Implement adapters module for type conversions
+- [x] **Task 5.6**: Implement adapters module for type conversions
   - Size: M (Medium)
   - Parallelizable: YES (with Task 5.5, after Phase 1)
   - Files: src/adapters.rs
@@ -2158,21 +2158,21 @@ pub mod trade_markers;
 ### Phase 2: Core Charts (Parallelizable: Tasks 6-8)
 **Note:** All chart tasks must use shared utilities from render.rs (Task 5.5)
 
-- [ ] **Task 6**: Implement equity_curve chart with plotters
+- [x] **Task 6**: Implement equity_curve chart with plotters
   - Size: M (Medium)
   - Parallelizable: YES (with Tasks 7, 8)
   - Files: src/charts/equity_curve.rs
   - Dependencies: render.rs for mesh/legend/axis config
   - Acceptance: PNG/SVG output, benchmark overlay, Korean Y-axis labels, 6 tests pass
 
-- [ ] **Task 7**: Implement drawdown chart with plotters
+- [x] **Task 7**: Implement drawdown chart with plotters
   - Size: M (Medium)
   - Parallelizable: YES (with Tasks 6, 8)
   - Files: src/charts/drawdown.rs
   - Dependencies: render.rs for mesh/legend config
   - Acceptance: Area fill, max drawdown highlight, calculate_drawdowns returns VizResult, handles empty input, 4 tests pass
 
-- [ ] **Task 8**: Implement metrics_table with comfy-table (uses BacktestMetrics directly)
+- [x] **Task 8**: Implement metrics_table with comfy-table (uses BacktestMetrics directly)
   - Size: M (Medium)
   - Parallelizable: YES (with Tasks 6, 7)
   - Files: src/charts/metrics_table.rs
@@ -2182,21 +2182,21 @@ pub mod trade_markers;
 ### Phase 3: Advanced Charts (Parallelizable: Tasks 9-11)
 **Note:** All chart tasks must use shared utilities from render.rs (Task 5.5)
 
-- [ ] **Task 9**: Implement monthly_heatmap chart
+- [x] **Task 9**: Implement monthly_heatmap chart
   - Size: M (Medium)
   - Parallelizable: YES (with Tasks 10, 11)
   - Files: src/charts/monthly_heatmap.rs
   - Dependencies: render.rs for mesh/legend config
   - Acceptance: Grid layout, color scaling, value annotations, 4 tests pass
 
-- [ ] **Task 10**: Implement rolling_sharpe chart with Option padding
+- [x] **Task 10**: Implement rolling_sharpe chart with Option padding
   - Size: M (Medium)
   - Parallelizable: YES (with Tasks 9, 11)
   - Files: src/charts/rolling_sharpe.rs
   - Dependencies: render.rs for mesh/legend config
   - Acceptance: Rolling calculation returns `Vec<Option<f64>>` for date alignment, multi-line chart, 4 tests pass
 
-- [ ] **Task 11**: Implement trade_markers overlay with OHLCV support
+- [x] **Task 11**: Implement trade_markers overlay with OHLCV support
   - Size: M (Medium)
   - Parallelizable: YES (with Tasks 9, 10)
   - Files: src/charts/trade_markers.rs
@@ -2205,7 +2205,7 @@ pub mod trade_markers;
 
 ### Phase 4: Integration & Polish
 
-- [ ] **Task 12**: Implement BacktestReport module (architecture component)
+- [x] **Task 12**: Implement BacktestReport module (architecture component)
   - Size: M (Medium)
   - Parallelizable: NO (depends on Tasks 5.5, 5.6, 6-11)
   - Files: src/report.rs
@@ -2219,13 +2219,13 @@ pub mod trade_markers;
     - `.generate()` creates directory and outputs all enabled charts
     - 6 tests pass
 
-- [ ] **Task 13**: Add comprehensive integration tests
+- [x] **Task 13**: Add comprehensive integration tests
   - Size: L (Large)
   - Parallelizable: NO (depends on Task 12)
   - Files: tests/integration_tests.rs
   - Acceptance: End-to-end tests with real-ish data, all edge cases covered
 
-- [ ] **Task 14**: Create examples and update workspace docs
+- [x] **Task 14**: Create examples and update workspace docs
   - Size: M (Medium)
   - Parallelizable: NO (depends on Task 13)
   - Files: examples/basic_charts.rs, examples/full_report.rs, README update
