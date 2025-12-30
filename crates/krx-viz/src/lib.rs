@@ -48,7 +48,7 @@ pub mod adapters;     // Task 5.6: Type conversions from krx-backtest-core/krx-d
 pub mod charts;
 
 // Report module
-// pub mod report;      // Task 12: BacktestReport combining all visualizations
+pub mod report;
 
 // Prelude for convenient imports (uncomment when modules are implemented)
 // pub mod prelude {

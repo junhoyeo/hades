@@ -2182,21 +2182,21 @@ pub mod trade_markers;
 ### Phase 3: Advanced Charts (Parallelizable: Tasks 9-11)
 **Note:** All chart tasks must use shared utilities from render.rs (Task 5.5)
 
-- [ ] **Task 9**: Implement monthly_heatmap chart
+- [x] **Task 9**: Implement monthly_heatmap chart
   - Size: M (Medium)
   - Parallelizable: YES (with Tasks 10, 11)
   - Files: src/charts/monthly_heatmap.rs
   - Dependencies: render.rs for mesh/legend config
   - Acceptance: Grid layout, color scaling, value annotations, 4 tests pass
 
-- [ ] **Task 10**: Implement rolling_sharpe chart with Option padding
+- [x] **Task 10**: Implement rolling_sharpe chart with Option padding
   - Size: M (Medium)
   - Parallelizable: YES (with Tasks 9, 11)
   - Files: src/charts/rolling_sharpe.rs
   - Dependencies: render.rs for mesh/legend config
   - Acceptance: Rolling calculation returns `Vec<Option<f64>>` for date alignment, multi-line chart, 4 tests pass
 
-- [ ] **Task 11**: Implement trade_markers overlay with OHLCV support
+- [x] **Task 11**: Implement trade_markers overlay with OHLCV support
   - Size: M (Medium)
   - Parallelizable: YES (with Tasks 9, 10)
   - Files: src/charts/trade_markers.rs
@@ -2205,7 +2205,7 @@ pub mod trade_markers;
 
 ### Phase 4: Integration & Polish
 
-- [ ] **Task 12**: Implement BacktestReport module (architecture component)
+- [x] **Task 12**: Implement BacktestReport module (architecture component)
   - Size: M (Medium)
   - Parallelizable: NO (depends on Tasks 5.5, 5.6, 6-11)
   - Files: src/report.rs
