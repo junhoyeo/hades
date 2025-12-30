@@ -1,0 +1,23 @@
+[package]
+name = "krx-viz"
+version = "0.1.0"
+edition = "2021"
+description = "Korean stock backtesting visualization"
+license = "MIT"
+
+[features]
+default = ["png"]
+png = ["plotters/bitmap_encoder"]
+svg = ["plotters/svg_backend"]
+all-backends = ["png", "svg"]
+
+[dependencies]
+comfy-table = "7.1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+thiserror = "1.0"
+krx-backtest-core = { path = "../krx-backtest-core" }
+krx-data = { path = "../krx-data" }
+plotters = { version = "0.3", default-features = false, features = ["line_series", "area_series", "ab_glyph"] }
+
+[dev-dependencies]
+tempfile = "3.10"

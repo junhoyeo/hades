@@ -2095,31 +2095,31 @@ pub mod trade_markers;
 
 ### Phase 1: Foundation (Parallelizable: Tasks 2-4)
 
-- [ ] **Task 1**: Create crate skeleton with Cargo.toml and module structure
+- [x] **Task 1**: Create crate skeleton with Cargo.toml and module structure
   - Size: S (Small)
   - Parallelizable: N/A (must be first)
   - Files: Cargo.toml, src/lib.rs, src/charts/mod.rs
   - Acceptance: `cargo check` passes
 
-- [ ] **Task 2**: Implement colors module with Okabe-Ito palette
+- [x] **Task 2**: Implement colors module with Okabe-Ito palette
   - Size: S (Small)
   - Parallelizable: YES (with Tasks 3, 4)
   - Files: src/colors.rs
   - Acceptance: All color constants defined, helper functions work, 4 tests pass
 
-- [ ] **Task 3**: Implement format module with Korean localization
+- [x] **Task 3**: Implement format module with Korean localization
   - Size: M (Medium) - now includes TradingDate newtype and 조 unit
   - Parallelizable: YES (with Tasks 2, 4)
   - Files: src/format.rs
   - Acceptance: format_krw with 조/억/만, TradingDate validation, parse_date returns VizResult, 12 tests pass
 
-- [ ] **Task 4**: Implement error module with VizError enum
+- [x] **Task 4**: Implement error module with VizError enum
   - Size: S (Small)
   - Parallelizable: YES (with Tasks 2, 3)
   - Files: src/error.rs
   - Acceptance: All error variants defined, Display/Error traits work, 2 tests pass
 
-- [ ] **Task 5**: Implement config module with ChartConfig structs
+- [x] **Task 5**: Implement config module with ChartConfig structs
   - Size: S (Small)
   - Parallelizable: NO (depends on Task 2 for colors)
   - Files: src/config.rs
