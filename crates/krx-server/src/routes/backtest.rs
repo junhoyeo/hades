@@ -235,7 +235,12 @@ async fn run_backtest(
     // Backend filters expect raw KRW values (e.g., 1_000_000_000)
     if let Some(ref mut custom_filter) = req.custom_filter {
         if let Some(value_in_eok) = custom_filter.min_avg_trading_value {
-            custom_filter.min_avg_trading_value = Some(value_in_eok * HUNDRED_MILLION_KRW);
+            if value_in_eok < 0 {
+                return Err(AppError::BadRequest(
+                    "min_avg_trading_value cannot be negative".to_string()
+                ));
+            }
+            custom_filter.min_avg_trading_value = Some(value_in_eok.saturating_mul(HUNDRED_MILLION_KRW));
         }
     }
 

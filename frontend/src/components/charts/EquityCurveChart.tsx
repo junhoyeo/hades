@@ -45,12 +45,20 @@ export function EquityCurveChart({ data, height = 300, benchmarkLabel = 'Market'
       },
       timeScale: {
         borderColor: '#ccc',
-        timeVisible: true,
-        secondsVisible: false,
         tickMarkFormatter: (time: Time) => {
-          const dateStr = String(time);
-          const [year, month, day] = dateStr.split('-');
-          return `${month}/${day}`;
+          if (typeof time === 'string') {
+            // String format: "YYYY-MM-DD"
+            const [, month, day] = time.split('-');
+            return `${month}/${day}`;
+          } else if (typeof time === 'number') {
+            // UTCTimestamp: seconds since epoch
+            const date = new Date(time * 1000);
+            return `${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}`;
+          } else if (typeof time === 'object' && 'year' in time) {
+            // BusinessDay object
+            return `${String(time.month).padStart(2, '0')}/${String(time.day).padStart(2, '0')}`;
+          }
+          return String(time);
         },
       },
       localization: {

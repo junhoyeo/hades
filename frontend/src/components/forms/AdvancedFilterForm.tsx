@@ -38,14 +38,25 @@ export function AdvancedFilterForm({
 
   const handlePresetClick = (preset: FilterPresetType) => {
     setActivePreset(preset);
-    onChange(FILTER_PRESETS[preset]);
+    if (preset !== 'custom') {
+      onChange(FILTER_PRESETS[preset]);
+    }
   };
 
   const handleFieldChange = (field: keyof CustomFilterConfig, rawValue: string) => {
-    const numValue = rawValue === '' ? undefined : Number(rawValue);
-    const newConfig = { ...value, [field]: numValue };
-    setActivePreset(getMatchingPreset(newConfig));
-    onChange(newConfig);
+    if (rawValue === '') {
+      const newConfig = { ...value, [field]: undefined };
+      setActivePreset(getMatchingPreset(newConfig));
+      onChange(newConfig);
+      return;
+    }
+
+    const numValue = Number(rawValue);
+    if (Number.isFinite(numValue)) {
+      const newConfig = { ...value, [field]: numValue };
+      setActivePreset(getMatchingPreset(newConfig));
+      onChange(newConfig);
+    }
   };
 
   const presets: { key: FilterPresetType; label: string; description: string }[] = [
