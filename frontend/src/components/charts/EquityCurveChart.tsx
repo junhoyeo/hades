@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { createChart, IChartApi, LineData, Time, LineSeries } from 'lightweight-charts';
+import { createChart, IChartApi, LineData, Time, LineSeries, TickMarkType } from 'lightweight-charts';
 
 export interface PercentReturnData {
   date: number;
@@ -45,6 +45,13 @@ export function EquityCurveChart({ data, height = 300, benchmarkLabel = 'Market'
       },
       timeScale: {
         borderColor: '#ccc',
+        timeVisible: true,
+        secondsVisible: false,
+        tickMarkFormatter: (time: Time) => {
+          const dateStr = String(time);
+          const [year, month, day] = dateStr.split('-');
+          return `${month}/${day}`;
+        },
       },
       localization: {
         priceFormatter: (price: number) => `${price.toFixed(2)}%`,

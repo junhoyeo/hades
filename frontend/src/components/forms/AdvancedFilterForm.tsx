@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { CustomFilterConfig, FilterPresetType, FILTER_PRESETS } from '@/lib/types';
 
 interface AdvancedFilterFormProps {
@@ -9,13 +9,32 @@ interface AdvancedFilterFormProps {
   defaultExpanded?: boolean;
 }
 
+function getMatchingPreset(config: CustomFilterConfig): FilterPresetType {
+  const presetKeys: FilterPresetType[] = ['conservative', 'moderate', 'aggressive'];
+  for (const key of presetKeys) {
+    const preset = FILTER_PRESETS[key];
+    if (
+      config.market_cap_top_n === preset.market_cap_top_n &&
+      config.min_avg_trading_value === preset.min_avg_trading_value &&
+      config.min_listing_months === preset.min_listing_months
+    ) {
+      return key;
+    }
+  }
+  return 'custom';
+}
+
 export function AdvancedFilterForm({ 
   value, 
   onChange, 
   defaultExpanded = false 
 }: AdvancedFilterFormProps) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
-  const [activePreset, setActivePreset] = useState<FilterPresetType>('custom');
+  const [activePreset, setActivePreset] = useState<FilterPresetType>(() => getMatchingPreset(value));
+
+  useEffect(() => {
+    setActivePreset(getMatchingPreset(value));
+  }, [value]);
 
   const handlePresetClick = (preset: FilterPresetType) => {
     setActivePreset(preset);
@@ -23,15 +42,17 @@ export function AdvancedFilterForm({
   };
 
   const handleFieldChange = (field: keyof CustomFilterConfig, rawValue: string) => {
-    setActivePreset('custom');
     const numValue = rawValue === '' ? undefined : Number(rawValue);
-    onChange({ ...value, [field]: numValue });
+    const newConfig = { ...value, [field]: numValue };
+    setActivePreset(getMatchingPreset(newConfig));
+    onChange(newConfig);
   };
 
   const presets: { key: FilterPresetType; label: string; description: string }[] = [
     { key: 'conservative', label: '보수적', description: 'Top 500, 10억+, 13개월+' },
     { key: 'moderate', label: '중립', description: 'Top 1000, 5억+, 6개월+' },
     { key: 'aggressive', label: '공격적', description: '전체, 1억+, 3개월+' },
+    { key: 'custom', label: '사용자 정의', description: '직접 설정한 필터' },
   ];
 
   return (

@@ -40,17 +40,22 @@ export default function StrategyDetailPage() {
     );
     const sortedTrades = [...validTrades].sort((a, b) => a.exit_date - b.exit_date);
 
-    const dailyReturnMultipliers = new Map<number, number>();
+    // Group trades by exit_date and collect returns
+    const dailyReturnsByDate = new Map<number, number[]>();
     for (const trade of sortedTrades) {
-      const currentMultiplier = dailyReturnMultipliers.get(trade.exit_date) || 1;
-      dailyReturnMultipliers.set(trade.exit_date, currentMultiplier * (1 + trade.return_pct / 100));
+      const existing = dailyReturnsByDate.get(trade.exit_date) || [];
+      existing.push(trade.return_pct);
+      dailyReturnsByDate.set(trade.exit_date, existing);
     }
 
-    const curve = Array.from(dailyReturnMultipliers.entries())
+    // Build equity curve using AVERAGE return per day (equal-weight portfolio)
+    // Not multiplication - that was causing thousands of % returns!
+    const curve = Array.from(dailyReturnsByDate.entries())
       .sort((a, b) => a[0] - b[0])
-      .reduce<Array<{ date: number; value: number }>>((acc, [date, multiplier]) => {
+      .reduce<Array<{ date: number; value: number }>>((acc, [date, returns]) => {
+        const avgReturnPct = returns.reduce((sum, r) => sum + r, 0) / returns.length;
         const prevValue = acc.length > 0 ? acc[acc.length - 1].value : INITIAL_CAPITAL;
-        acc.push({ date, value: prevValue * multiplier });
+        acc.push({ date, value: prevValue * (1 + avgReturnPct / 100) });
         return acc;
       }, []);
 
