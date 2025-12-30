@@ -1,2 +1,2 @@
 export { CandlestickChart } from './CandlestickChart';
-export { EquityCurveChart } from './EquityCurveChart';
+export { EquityCurveChart, type PercentReturnData } from './EquityCurveChart';

@@ -1,14 +1,11 @@
 'use client';
 
-import { use } from 'react';
 import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import { useStrategy } from '@/hooks/useStrategy';
+import { useMarketBenchmark } from '@/hooks/useMarketBenchmark';
 import { TradeLogTable } from '@/components/tables';
-import { EquityCurveChart } from '@/components/charts';
-
-interface PageProps {
-  params: Promise<{ id: string }>;
-}
+import { EquityCurveChart, PercentReturnData } from '@/components/charts';
 
 function formatPercent(value: number): string {
   return `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
@@ -18,8 +15,9 @@ function formatKRW(value: number): string {
   return new Intl.NumberFormat('ko-KR').format(value) + '원';
 }
 
-export default function StrategyDetailPage({ params }: PageProps) {
-  const { id } = use(params);
+export default function StrategyDetailPage() {
+  const params = useParams();
+  const id = params.id as string;
   const { data, isLoading, error } = useStrategy(id);
   
   if (isLoading) {
@@ -40,18 +38,48 @@ export default function StrategyDetailPage({ params }: PageProps) {
   
   const { result, trades } = data;
   
-  // Build equity curve from trades
-  const equityCurve = trades.reduce((acc, trade, idx) => {
-    if (idx === 0 || trade.entry_date !== acc[acc.length - 1]?.date) {
-      const prevValue = acc.length > 0 ? acc[acc.length - 1].value : 100_000_000;
-      const change = prevValue * (trade.return_pct / 100) / 10; // Approximate per-trade contribution
-      acc.push({
-        date: trade.exit_date,
-        value: prevValue + change,
-      });
-    }
-    return acc;
-  }, [] as Array<{ date: number; value: number }>);
+  const INITIAL_CAPITAL = 100_000_000;
+
+  const validTrades = trades.filter(t => 
+    t.exit_date && 
+    t.exit_date > 0 && 
+    typeof t.return_pct === 'number' &&
+    Number.isFinite(t.return_pct) &&
+    t.return_pct > -100
+  );
+  const sortedTrades = [...validTrades].sort((a, b) => a.exit_date - b.exit_date);
+
+  const dailyReturnMultipliers = new Map<number, number>();
+  for (const trade of sortedTrades) {
+    const currentMultiplier = dailyReturnMultipliers.get(trade.exit_date) || 1;
+    dailyReturnMultipliers.set(trade.exit_date, currentMultiplier * (1 + trade.return_pct / 100));
+  }
+
+  const strategyEquityCurve = Array.from(dailyReturnMultipliers.entries())
+    .sort((a, b) => a[0] - b[0])
+    .reduce<Array<{ date: number; value: number }>>((acc, [date, multiplier]) => {
+      const prevValue = acc.length > 0 ? acc[acc.length - 1].value : INITIAL_CAPITAL;
+      acc.push({ date, value: prevValue * multiplier });
+      return acc;
+    }, []);
+
+  const startDate = strategyEquityCurve.length > 0 ? strategyEquityCurve[0].date : 0;
+  const endDate = strategyEquityCurve.length > 0 ? strategyEquityCurve[strategyEquityCurve.length - 1].date : 0;
+
+  const marketType = result.market === 'all' ? 'kospi' : result.market;
+  const { data: benchmarkData } = useMarketBenchmark(marketType, startDate, endDate);
+
+  const equityCurve: PercentReturnData[] = strategyEquityCurve.map((point, index) => {
+    const strategyReturn = ((point.value - INITIAL_CAPITAL) / INITIAL_CAPITAL) * 100;
+    
+    const benchmarkPoint = benchmarkData?.find(b => b.date === point.date);
+    
+    return {
+      date: point.date,
+      strategyReturn,
+      benchmarkReturn: benchmarkPoint?.cumulativeReturn,
+    };
+  });
   
   return (
     <main className="min-h-screen p-8">
@@ -109,9 +137,12 @@ export default function StrategyDetailPage({ params }: PageProps) {
       {/* Equity Curve */}
       {equityCurve.length > 0 && (
         <section className="mb-8">
-          <h2 className="text-xl font-semibold mb-4">수익 곡선</h2>
+          <h2 className="text-xl font-semibold mb-4">수익률 비교 (누적 %)</h2>
           <div className="bg-white p-4 rounded-lg shadow">
-            <EquityCurveChart data={equityCurve} />
+            <EquityCurveChart 
+              data={equityCurve} 
+              benchmarkLabel={result.market === 'all' ? 'KOSPI' : result.market.toUpperCase()}
+            />
           </div>
         </section>
       )}

@@ -17,7 +17,7 @@ export interface StrategyResult {
   id: string;
   filter_preset: 'conservative' | 'moderate' | 'aggressive';
   rotation: 'weekly' | 'monthly';
-  selection: 'momentum' | 'volume_break' | 'random';
+  selection: 'momentum' | 'volume_breakout' | 'random';
   entry: 'day1' | 'gap_down';
   market: 'kospi' | 'kosdaq' | 'all';
   total_return: number;
@@ -47,7 +47,7 @@ export interface BacktestConfig {
   market: 'all' | 'kospi' | 'kosdaq';
   filter_preset: 'conservative' | 'moderate' | 'aggressive';
   rotation: 'weekly' | 'monthly';
-  selection: 'momentum' | 'volume_break' | 'random';
+  selection: 'momentum' | 'volume_breakout' | 'random';
   entry: 'day1' | 'gap_down';
 }
 

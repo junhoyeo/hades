@@ -105,7 +105,7 @@ async fn list_strategies(
     
     if let Some(market) = &query.market {
         if market != "all" {
-            conditions.push("market_filter = ?");
+            conditions.push("UPPER(market_filter) = UPPER(?)");
             params.push(market.clone());
         }
     }

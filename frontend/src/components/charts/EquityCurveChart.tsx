@@ -1,15 +1,18 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { createChart, IChartApi, LineData, Time, LineSeries, LineStyle } from 'lightweight-charts';
+import { createChart, IChartApi, LineData, Time, LineSeries } from 'lightweight-charts';
+
+export interface PercentReturnData {
+  date: number;
+  strategyReturn: number;
+  benchmarkReturn?: number;
+}
 
 interface EquityCurveChartProps {
-  data: Array<{
-    date: number;
-    value: number;
-  }>;
+  data: PercentReturnData[];
   height?: number;
-  initialCapital?: number;
+  benchmarkLabel?: string;
 }
 
 function dateToTime(yyyymmdd: number): Time {
@@ -19,12 +22,12 @@ function dateToTime(yyyymmdd: number): Time {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}` as Time;
 }
 
-export function EquityCurveChart({ data, height = 300, initialCapital = 100_000_000 }: EquityCurveChartProps) {
+export function EquityCurveChart({ data, height = 300, benchmarkLabel = 'Market' }: EquityCurveChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
 
   useEffect(() => {
-    if (!containerRef.current) return;
+    if (!containerRef.current || data.length === 0) return;
 
     const chart = createChart(containerRef.current, {
       width: containerRef.current.clientWidth,
@@ -43,33 +46,46 @@ export function EquityCurveChart({ data, height = 300, initialCapital = 100_000_
       timeScale: {
         borderColor: '#ccc',
       },
+      localization: {
+        priceFormatter: (price: number) => `${price.toFixed(2)}%`,
+      },
     });
 
     chartRef.current = chart;
 
-    const lineSeries = chart.addSeries(LineSeries, {
+    const strategySeries = chart.addSeries(LineSeries, {
       color: '#2563eb',
       lineWidth: 2,
+      title: 'Strategy',
     });
 
-    const baselineSeries = chart.addSeries(LineSeries, {
-      color: '#9ca3af',
-      lineWidth: 1,
-      lineStyle: LineStyle.Dashed,
-    });
+    const hasBenchmark = data.some(d => d.benchmarkReturn !== undefined);
+    let benchmarkSeries;
 
-    const lineData: LineData[] = data.map(point => ({
+    if (hasBenchmark) {
+      benchmarkSeries = chart.addSeries(LineSeries, {
+        color: '#9ca3af',
+        lineWidth: 2,
+        title: benchmarkLabel,
+      });
+    }
+
+    const strategyData: LineData[] = data.map(point => ({
       time: dateToTime(point.date),
-      value: point.value,
+      value: point.strategyReturn,
     }));
 
-    lineSeries.setData(lineData);
+    strategySeries.setData(strategyData);
 
-    if (data.length > 0) {
-      baselineSeries.setData([
-        { time: dateToTime(data[0].date), value: initialCapital },
-        { time: dateToTime(data[data.length - 1].date), value: initialCapital },
-      ]);
+    if (hasBenchmark && benchmarkSeries) {
+      const benchmarkData: LineData[] = data
+        .filter(d => d.benchmarkReturn !== undefined)
+        .map(point => ({
+          time: dateToTime(point.date),
+          value: point.benchmarkReturn!,
+        }));
+
+      benchmarkSeries.setData(benchmarkData);
     }
 
     chart.timeScale().fitContent();
@@ -86,7 +102,23 @@ export function EquityCurveChart({ data, height = 300, initialCapital = 100_000_
       window.removeEventListener('resize', handleResize);
       chart.remove();
     };
-  }, [data, height, initialCapital]);
+  }, [data, height, benchmarkLabel]);
 
-  return <div ref={containerRef} className="w-full" />;
+  return (
+    <div className="w-full">
+      <div className="flex items-center gap-6 mb-4 text-sm">
+        <div className="flex items-center gap-2">
+          <div className="w-8 h-0.5 bg-blue-600"></div>
+          <span className="text-gray-700">Strategy</span>
+        </div>
+        {data.some(d => d.benchmarkReturn !== undefined) && (
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-0.5 bg-gray-400"></div>
+            <span className="text-gray-700">{benchmarkLabel}</span>
+          </div>
+        )}
+      </div>
+      <div ref={containerRef} className="w-full" />
+    </div>
+  );
 }

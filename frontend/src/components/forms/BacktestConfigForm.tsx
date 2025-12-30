@@ -12,7 +12,7 @@ const configSchema = z.object({
   market: z.enum(['all', 'kospi', 'kosdaq']),
   filter_preset: z.enum(['conservative', 'moderate', 'aggressive']),
   rotation: z.enum(['weekly', 'monthly']),
-  selection: z.enum(['momentum', 'volume_break', 'random']),
+  selection: z.enum(['momentum', 'volume_breakout', 'random']),
   entry: z.enum(['day1', 'gap_down']),
 });
 
@@ -35,7 +35,7 @@ const FIELD_OPTIONS = {
   ],
   selection: [
     { value: 'momentum', label: '모멘텀 (Momentum)' },
-    { value: 'volume_break', label: '거래량 돌파 (Volume Break)' },
+    { value: 'volume_breakout', label: '거래량 돌파 (Volume Breakout)' },
     { value: 'random', label: '랜덤 (Random)' },
   ],
   entry: [
@@ -46,6 +46,7 @@ const FIELD_OPTIONS = {
 
 export function BacktestConfigForm() {
   const [jobId, setJobId] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const mutation = useBacktestMutation();
   const { progress, isConnected } = useBacktestWebSocket(jobId);
   
@@ -65,11 +66,13 @@ export function BacktestConfigForm() {
   });
   
   const onSubmit = async (data: ConfigFormData) => {
+    setSubmitError(null);
     try {
       const result = await mutation.mutateAsync(data);
       setJobId(result.job_id);
     } catch (error) {
       console.error('Failed to start backtest:', error);
+      setSubmitError(error instanceof Error ? error.message : '백테스트 시작에 실패했습니다');
     }
   };
   
@@ -143,8 +146,31 @@ export function BacktestConfigForm() {
         </button>
       </form>
       
+      {Object.keys(errors).length > 0 && (
+        <div className="mt-4 p-4 bg-red-50 text-red-700 rounded">
+          <p className="font-medium">입력 오류:</p>
+          <ul className="list-disc list-inside">
+            {Object.entries(errors).map(([field, error]) => (
+              <li key={field}>{field}: {error?.message || '유효하지 않은 값'}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {submitError && (
+        <div className="mt-4 p-4 bg-red-50 text-red-700 rounded">
+          <p className="font-medium">백테스트 시작 실패:</p>
+          <p>{submitError}</p>
+        </div>
+      )}
+
       {(isRunning || isCompleted) && progress && (
         <div className="mt-6">
+          {isRunning && (
+            <div className={`mb-2 text-sm ${isConnected ? 'text-green-600' : 'text-yellow-600'}`}>
+              {isConnected ? '🟢 실시간 연결됨' : '🟡 연결 중...'}
+            </div>
+          )}
           <ProgressBar progress={progress.progress} message={progress.message} />
           {isCompleted && (
             <div className="mt-4 p-4 bg-green-50 text-green-700 rounded">
