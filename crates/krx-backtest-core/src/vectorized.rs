@@ -43,7 +43,6 @@
 //! assert!(result.has_positive_sharpe());
 //! ```
 
-use pyo3::prelude::*;
 use rayon::prelude::*;
 use std::fmt;
 
@@ -57,11 +56,6 @@ use crate::metrics::{
 ///
 /// This struct contains performance metrics from running a trading strategy
 /// on a single asset's price series using vectorized (array-based) computation.
-///
-/// # PyO3 Integration
-///
-/// This struct is exposed to Python via PyO3 with read-only access to all fields.
-/// Use the `#[pyo3(get)]` attribute on each field to enable Python attribute access.
 ///
 /// # Fields
 ///
@@ -93,42 +87,35 @@ use crate::metrics::{
 /// assert!(result.is_profitable());
 /// assert!(result.has_positive_sharpe());
 /// ```
-#[pyclass]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct VectorizedBacktestResult {
     /// Total cumulative return as a decimal (e.g., 0.15 = 15% return).
-    #[pyo3(get)]
     pub total_return: f64,
 
     /// Annualized Sharpe ratio (risk-adjusted return).
     ///
     /// Calculated as: (annualized_return - risk_free_rate) / annualized_volatility
     /// Uses 252 trading days for Korean market annualization.
-    #[pyo3(get)]
     pub sharpe_ratio: f64,
 
     /// Sortino ratio (downside risk-adjusted return).
     ///
     /// Similar to Sharpe but only considers downside volatility.
     /// More appropriate for strategies with asymmetric returns.
-    #[pyo3(get)]
     pub sortino_ratio: f64,
 
     /// Maximum drawdown as a negative decimal (e.g., -0.20 = -20% drawdown).
     ///
     /// Represents the largest peak-to-trough decline during the backtest period.
-    #[pyo3(get)]
     pub max_drawdown: f64,
 
     /// Calmar ratio: total return divided by absolute maximum drawdown.
     ///
     /// Higher values indicate better risk-adjusted performance.
     /// Typically, Calmar > 1.0 is considered good.
-    #[pyo3(get)]
     pub calmar_ratio: f64,
 
     /// Win rate as a decimal (e.g., 0.55 = 55% winning trades).
-    #[pyo3(get)]
     pub win_rate: f64,
 
     /// Profit factor: gross profit divided by gross loss.
@@ -136,11 +123,9 @@ pub struct VectorizedBacktestResult {
     /// - profit_factor > 1.0: Strategy is profitable overall
     /// - profit_factor = 1.0: Break-even
     /// - profit_factor < 1.0: Strategy is losing money
-    #[pyo3(get)]
     pub profit_factor: f64,
 
     /// Total number of completed trades (round-trips).
-    #[pyo3(get)]
     pub num_trades: u32,
 }
 
@@ -282,27 +267,9 @@ impl VectorizedBacktestResult {
     pub fn max_drawdown_percent(&self) -> f64 {
         self.max_drawdown.abs() * 100.0
     }
-}
 
-/// PyO3 methods for Python integration.
-#[pymethods]
-impl VectorizedBacktestResult {
-    /// Creates a new VectorizedBacktestResult with specified values.
-    ///
-    /// All parameters have default values of 0.0 or 0, allowing partial specification.
-    #[new]
     #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (
-        total_return=0.0,
-        sharpe_ratio=0.0,
-        sortino_ratio=0.0,
-        max_drawdown=0.0,
-        calmar_ratio=0.0,
-        win_rate=0.0,
-        profit_factor=0.0,
-        num_trades=0
-    ))]
-    fn py_new(
+    pub fn py_new(
         total_return: f64,
         sharpe_ratio: f64,
         sortino_ratio: f64,
@@ -322,22 +289,6 @@ impl VectorizedBacktestResult {
             profit_factor,
             num_trades,
         }
-    }
-
-    /// Returns a string representation for Python.
-    fn __repr__(&self) -> String {
-        format!(
-            "VectorizedBacktestResult(total_return={:.4}, sharpe={:.2}, max_dd={:.2}%, trades={})",
-            self.total_return,
-            self.sharpe_ratio,
-            self.max_drawdown_percent(),
-            self.num_trades
-        )
-    }
-
-    /// Returns the formatted string for Python str().
-    fn __str__(&self) -> String {
-        format!("{}", self)
     }
 }
 
@@ -1022,34 +973,6 @@ mod tests {
         
         assert_eq!(result.total_return, 0.0);
         assert_eq!(result.num_trades, 0);
-    }
-
-    #[test]
-    fn test_repr() {
-        let result = VectorizedBacktestResult {
-            total_return: 0.25,
-            sharpe_ratio: 1.5,
-            sortino_ratio: 2.0,
-            max_drawdown: -0.15,
-            calmar_ratio: 1.67,
-            win_rate: 0.55,
-            profit_factor: 1.8,
-            num_trades: 42,
-        };
-
-        let repr = result.__repr__();
-        assert!(repr.contains("VectorizedBacktestResult"));
-        assert!(repr.contains("0.2500"));
-        assert!(repr.contains("1.50"));
-        assert!(repr.contains("15.00%"));
-        assert!(repr.contains("42"));
-    }
-
-    #[test]
-    fn test_str() {
-        let result = VectorizedBacktestResult::new();
-        let str_repr = result.__str__();
-        assert!(str_repr.contains("VECTORIZED BACKTEST RESULT"));
     }
 
     // =========================================================================

@@ -35,7 +35,6 @@
 //! println!("{}", metrics);
 //! ```
 
-use pyo3::prelude::*;
 use std::fmt;
 
 // ============================================================================
@@ -53,10 +52,6 @@ use std::fmt;
 /// - `risk_free_rate = 0.03` (approximately Korean treasury rate)
 /// - `annualization_days = 252` (Korean trading days per year)
 ///
-/// # PyO3 Integration
-///
-/// This struct is exposed to Python via PyO3 with read/write access to all fields.
-///
 /// # Examples
 ///
 /// ```
@@ -71,21 +66,18 @@ use std::fmt;
 /// let custom = MetricsConfig::new(0.04, 260);
 /// assert_eq!(custom.annualization_days, 260);
 /// ```
-#[pyclass]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MetricsConfig {
     /// Annual risk-free rate as a decimal (e.g., 0.03 for 3%).
     ///
     /// Used for calculating excess returns in Sharpe and Sortino ratios.
     /// Default for Korean market: 0.03 (approximately Korean treasury rate).
-    #[pyo3(get, set)]
     pub risk_free_rate: f64,
 
     /// Number of trading days per year for annualization.
     ///
     /// Used to convert daily returns to annualized metrics.
     /// Korean market standard: 252 trading days per year.
-    #[pyo3(get, set)]
     pub annualization_days: u32,
 }
 
@@ -164,30 +156,6 @@ impl Default for MetricsConfig {
     }
 }
 
-/// PyO3 methods for Python integration.
-#[pymethods]
-impl MetricsConfig {
-    #[new]
-    #[pyo3(signature = (risk_free_rate=0.03, annualization_days=252))]
-    fn py_new(risk_free_rate: f64, annualization_days: u32) -> Self {
-        Self::new(risk_free_rate, annualization_days)
-    }
-
-    /// Returns a string representation for Python.
-    fn __repr__(&self) -> String {
-        format!(
-            "MetricsConfig(risk_free_rate={:.4}, annualization_days={})",
-            self.risk_free_rate, self.annualization_days
-        )
-    }
-
-    /// Returns Korean market defaults.
-    #[staticmethod]
-    fn korean() -> Self {
-        Self::korean_market()
-    }
-}
-
 /// Number of trading days per year in Korean markets (KRX).
 ///
 /// The Korea Exchange typically has approximately 252 trading days per year,
@@ -204,11 +172,6 @@ pub const DEFAULT_RISK_FREE_RATE_KOREA: f64 = 0.03;
 ///
 /// This struct contains all the key performance indicators needed to evaluate
 /// a trading strategy's performance on Korean stocks (KOSPI/KOSDAQ).
-///
-/// # PyO3 Integration
-///
-/// This struct is exposed to Python via PyO3 with read-only access to all fields.
-/// Use `#[pyo3(get)]` on each field to enable Python attribute access.
 ///
 /// # Fields
 ///
@@ -244,46 +207,38 @@ pub const DEFAULT_RISK_FREE_RATE_KOREA: f64 = 0.03;
 /// assert!(metrics.is_profitable());
 /// assert!(metrics.has_positive_sharpe());
 /// ```
-#[pyclass]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BacktestMetrics {
     /// Total cumulative return as a decimal (e.g., 0.15 = 15% return).
-    #[pyo3(get)]
     pub total_return: f64,
 
     /// Compound Annual Growth Rate as a decimal (e.g., 0.12 = 12% CAGR).
-    #[pyo3(get)]
     pub cagr: f64,
 
     /// Annualized Sharpe ratio (risk-adjusted return).
     ///
     /// Calculated as: (annualized_return - risk_free_rate) / annualized_volatility
     /// Uses 252 trading days for Korean market annualization.
-    #[pyo3(get)]
     pub sharpe_ratio: f64,
 
     /// Sortino ratio (downside risk-adjusted return).
     ///
     /// Similar to Sharpe but only considers downside volatility.
     /// More appropriate for strategies with asymmetric returns.
-    #[pyo3(get)]
     pub sortino_ratio: f64,
 
     /// Maximum drawdown as a negative decimal (e.g., -0.20 = -20% drawdown).
     ///
     /// Represents the largest peak-to-trough decline during the backtest period.
-    #[pyo3(get)]
     pub max_drawdown: f64,
 
     /// Calmar ratio: CAGR divided by absolute maximum drawdown.
     ///
     /// Higher values indicate better risk-adjusted performance.
     /// Typically, Calmar > 1.0 is considered good.
-    #[pyo3(get)]
     pub calmar_ratio: f64,
 
     /// Win rate as a decimal (e.g., 0.55 = 55% winning trades).
-    #[pyo3(get)]
     pub win_rate: f64,
 
     /// Profit factor: gross profit divided by gross loss.
@@ -291,15 +246,12 @@ pub struct BacktestMetrics {
     /// - profit_factor > 1.0: Strategy is profitable overall
     /// - profit_factor = 1.0: Break-even
     /// - profit_factor < 1.0: Strategy is losing money
-    #[pyo3(get)]
     pub profit_factor: f64,
 
     /// Total number of completed trades (round-trips).
-    #[pyo3(get)]
     pub num_trades: u64,
 
     /// Average return per trade as a decimal (e.g., 0.005 = 0.5% per trade).
-    #[pyo3(get)]
     pub avg_trade_return: f64,
 }
 
@@ -574,73 +526,6 @@ impl BacktestMetrics {
             num_trades,
             avg_trade_return,
         }
-    }
-}
-
-/// PyO3 methods for Python integration.
-#[pymethods]
-impl BacktestMetrics {
-    #[new]
-    #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (
-        total_return=0.0,
-        cagr=0.0,
-        sharpe_ratio=0.0,
-        sortino_ratio=0.0,
-        max_drawdown=0.0,
-        calmar_ratio=0.0,
-        win_rate=0.0,
-        profit_factor=0.0,
-        num_trades=0,
-        avg_trade_return=0.0
-    ))]
-    fn py_new(
-        total_return: f64,
-        cagr: f64,
-        sharpe_ratio: f64,
-        sortino_ratio: f64,
-        max_drawdown: f64,
-        calmar_ratio: f64,
-        win_rate: f64,
-        profit_factor: f64,
-        num_trades: u64,
-        avg_trade_return: f64,
-    ) -> Self {
-        Self {
-            total_return,
-            cagr,
-            sharpe_ratio,
-            sortino_ratio,
-            max_drawdown,
-            calmar_ratio,
-            win_rate,
-            profit_factor,
-            num_trades,
-            avg_trade_return,
-        }
-    }
-
-    /// Returns a string representation for Python.
-    fn __repr__(&self) -> String {
-        format!(
-            "BacktestMetrics(total_return={:.4}, sharpe={:.2}, max_dd={:.2}%, trades={})",
-            self.total_return,
-            self.sharpe_ratio,
-            self.max_drawdown_percent(),
-            self.num_trades
-        )
-    }
-
-    /// Returns the formatted string for Python str().
-    fn __str__(&self) -> String {
-        format!("{}", self)
-    }
-
-    /// Python wrapper for calculate_from_returns.
-    #[staticmethod]
-    #[pyo3(name = "from_returns")]
-    fn py_from_returns(returns: Vec<f64>, config: &MetricsConfig) -> Self {
-        Self::calculate_from_returns(&returns, config)
     }
 }
 

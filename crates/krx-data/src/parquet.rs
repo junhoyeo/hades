@@ -7,7 +7,7 @@
 //! # Parquet File Format
 //!
 //! The expected Parquet schema is:
-//! - `date`: INT32 (YYYYMMDD format)
+//! - `date`: INT32 or INT64 (YYYYMMDD format)
 //! - `open`: INT64 (price in KRW)
 //! - `high`: INT64 (price in KRW)
 //! - `low`: INT64 (price in KRW)
@@ -226,7 +226,7 @@ impl ParquetDataProvider {
         }
 
         // Get columns by name
-        let date_col = self.get_int32_column(batch, "date")?;
+        let date_col = self.get_date_column(batch)?;
         let open_col = self.get_int64_column(batch, "open")?;
         let high_col = self.get_int64_column(batch, "high")?;
         let low_col = self.get_int64_column(batch, "low")?;
@@ -270,24 +270,27 @@ impl ParquetDataProvider {
         Ok(bars)
     }
 
-    /// Gets an INT32 column from the record batch.
-    fn get_int32_column(
-        &self,
-        batch: &RecordBatch,
-        name: &str,
-    ) -> Result<Arc<Int32Array>, DataError> {
+    fn get_date_column(&self, batch: &RecordBatch) -> Result<Arc<Int32Array>, DataError> {
         let col_idx = batch
             .schema()
-            .index_of(name)
-            .map_err(|_| DataError::invalid_format(format!("Missing column: {}", name)))?;
+            .index_of("date")
+            .map_err(|_| DataError::invalid_format("Missing column: date".to_string()))?;
 
         let col = batch.column(col_idx);
-        col.as_any()
-            .downcast_ref::<Int32Array>()
-            .map(|arr| Arc::new(arr.clone()))
-            .ok_or_else(|| {
-                DataError::invalid_format(format!("Column '{}' is not INT32", name))
-            })
+
+        if let Some(arr) = col.as_any().downcast_ref::<Int32Array>() {
+            return Ok(Arc::new(arr.clone()));
+        }
+
+        // INT64 fallback for pykrx-generated parquet files
+        if let Some(arr) = col.as_any().downcast_ref::<Int64Array>() {
+            let int32_values: Int32Array = arr.iter().map(|opt| opt.map(|v| v as i32)).collect();
+            return Ok(Arc::new(int32_values));
+        }
+
+        Err(DataError::invalid_format(
+            "Column 'date' is not INT32 or INT64".to_string(),
+        ))
     }
 
     /// Gets an INT64 column from the record batch.
@@ -1001,7 +1004,79 @@ mod tests {
         assert_eq!(bars[0].open, 70000);
     }
 
-    // Test that amount defaults to 0 when column is not present
+    fn create_test_parquet_with_int64_date(
+        dir: &TempDir,
+        symbol: &str,
+        dates: &[i64],
+        opens: &[i64],
+        highs: &[i64],
+        lows: &[i64],
+        closes: &[i64],
+        volumes: &[i64],
+    ) -> PathBuf {
+        let path = dir.path().join(format!("{}.parquet", symbol));
+
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("date", DataType::Int64, false),
+            Field::new("open", DataType::Int64, false),
+            Field::new("high", DataType::Int64, false),
+            Field::new("low", DataType::Int64, false),
+            Field::new("close", DataType::Int64, false),
+            Field::new("volume", DataType::Int64, false),
+        ]));
+
+        let date_arr: ArrayRef = Arc::new(Int64Array::from(dates.to_vec()));
+        let open_arr: ArrayRef = Arc::new(Int64Array::from(opens.to_vec()));
+        let high_arr: ArrayRef = Arc::new(Int64Array::from(highs.to_vec()));
+        let low_arr: ArrayRef = Arc::new(Int64Array::from(lows.to_vec()));
+        let close_arr: ArrayRef = Arc::new(Int64Array::from(closes.to_vec()));
+        let volume_arr: ArrayRef = Arc::new(Int64Array::from(volumes.to_vec()));
+
+        let batch = RecordBatch::try_new(
+            schema.clone(),
+            vec![date_arr, open_arr, high_arr, low_arr, close_arr, volume_arr],
+        )
+        .unwrap();
+
+        let file = File::create(&path).unwrap();
+        let mut writer = ArrowWriter::try_new(file, schema, None).unwrap();
+        writer.write(&batch).unwrap();
+        writer.close().unwrap();
+
+        path
+    }
+
+    #[tokio::test]
+    async fn test_load_parquet_with_int64_date() {
+        let temp_dir = TempDir::new().unwrap();
+        let dates: Vec<i64> = vec![20250102, 20250103, 20250106, 20250107, 20250108];
+        let opens = vec![70000i64, 70500, 71500, 72500, 73000];
+        let highs = vec![71000i64, 72000, 73000, 74000, 73500];
+        let lows = vec![69500i64, 70000, 71000, 72000, 71500];
+        let closes = vec![70500i64, 71500, 72500, 73000, 72000];
+        let volumes = vec![1000000i64, 1200000, 1500000, 1300000, 1100000];
+
+        create_test_parquet_with_int64_date(
+            &temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes,
+        );
+
+        let mut provider = ParquetDataProvider::new(temp_dir.path());
+        let samsung = Symbol::new("005930");
+
+        let result = provider.load_symbol(&samsung).await;
+        assert!(result.is_ok());
+
+        let bars = provider.get_ohlcv(&samsung, 20250102, 20250108).await.unwrap();
+        assert_eq!(bars.len(), 5);
+
+        assert_eq!(bars[0].date, 20250102);
+        assert_eq!(bars[0].open, 70000);
+        assert_eq!(bars[0].close, 70500);
+
+        assert_eq!(bars[4].date, 20250108);
+        assert_eq!(bars[4].close, 72000);
+    }
+
     #[tokio::test]
     async fn test_parquet_without_amount_defaults_to_zero() {
         let temp_dir = TempDir::new().unwrap();
