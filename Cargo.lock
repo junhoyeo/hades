@@ -1608,6 +1608,7 @@ dependencies = [
  "chrono",
  "krx-backtest-core",
  "krx-data",
+ "krx-market",
  "serde",
  "serde_json",
  "sqlx",

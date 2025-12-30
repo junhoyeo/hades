@@ -251,7 +251,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let config = BacktestConfig::new(
                         filter_preset,
                         rotation,
-                        selection,
+                        selection.clone(),
                         entry,
                         market_filter,
                     );
@@ -523,7 +523,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let config = BacktestConfig::new(
             best.filter_preset,
             best.rotation,
-            best.selection,
+            best.selection.clone(),
             best.entry,
             market_filter,
         );
