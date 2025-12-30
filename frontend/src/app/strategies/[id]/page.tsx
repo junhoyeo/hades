@@ -6,6 +6,7 @@ import { useStrategy } from '@/hooks/useStrategy';
 import { useMarketBenchmark } from '@/hooks/useMarketBenchmark';
 import { TradeLogTable } from '@/components/tables';
 import { EquityCurveChart, PercentReturnData } from '@/components/charts';
+import { ConfigurationDisplay } from '@/components/ui';
 
 function formatPercent(value: number): string {
   return `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
@@ -133,6 +134,16 @@ export default function StrategyDetailPage() {
           <div className="text-xl font-bold text-red-600">{formatPercent(result.worst_trade)}</div>
         </div>
       </div>
+      
+      {/* Configuration Display */}
+      <section className="mb-8">
+        <ConfigurationDisplay
+          filterPreset={result.filter_preset}
+          customFilter={result.custom_filter}
+          selectionConfig={result.selection_config}
+          selection={result.selection}
+        />
+      </section>
       
       {/* Equity Curve */}
       {equityCurve.length > 0 && (
