@@ -172,6 +172,7 @@ async fn get_strategy(
 ) -> Result<Json<StrategyDetail>, AppError> {
     let pool = &state.db;
     
+    // Search by both id and job_id since frontend uses job_id for navigation
     let result = sqlx::query_as::<_, StrategyResult>(
         r#"SELECT 
             id,
@@ -189,8 +190,9 @@ async fn get_strategy(
             max_win,
             max_loss
         FROM backtest_results 
-        WHERE id = ?"#
+        WHERE id = ? OR job_id = ?"#
     )
+    .bind(&id)
     .bind(&id)
     .fetch_optional(pool)
     .await
@@ -213,7 +215,7 @@ async fn get_strategy(
         WHERE result_id = ? 
         ORDER BY entry_date"#
     )
-    .bind(&id)
+    .bind(&result.id)
     .fetch_all(pool)
     .await
     .map_err(|e| AppError::Internal(format!("Database error: {}", e)))?;

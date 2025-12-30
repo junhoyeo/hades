@@ -5153,3 +5153,40 @@ Time taken: ~5 minutes
 - Constant naming: HUNDRED_MILLION_KRW clearly documents the conversion factor
 
 Time taken: ~10 minutes
+
+[2025-12-31 08:02] - Add link to strategy detail page when backtest completes
+
+### DISCOVERED ISSUES
+- None. The backtest form structure was well-organized and the completion UI was clearly identified.
+
+### IMPLEMENTATION DECISIONS
+- Added `import Link from 'next/link';` to BacktestConfigForm.tsx
+- Modified the completion success block (isCompleted condition):
+  - Added `jobId &&` check to ensure ID is available
+  - Changed from simple text message to structured block with:
+    - Success message paragraph: "백테스트가 완료되었습니다!"
+    - Next.js Link component pointing to `/strategies/${jobId}`
+    - Button-styled link with text: "상세 결과 보기 →"
+- Used consistent styling: green-600 background, white text, rounded-lg, hover state
+
+### PROBLEMS FOR NEXT TASKS
+- None. Link is functional and navigates to strategy detail page.
+
+### VERIFICATION RESULTS
+- Ran: `npm run build` - SUCCESS
+  - Compiled successfully in 1708.9ms
+  - All routes generated: /, /_not-found, /backtest, /strategies/[id]
+- Ran: `npm run lint` - SUCCESS
+  - Only 4 pre-existing warnings in other files (EquityCurveChart.tsx, ConfigurationDisplay.tsx)
+  - No new lint errors introduced
+- Code changes verified:
+  - Import added at line 7
+  - Link component added at lines 199-209
+
+### LEARNINGS
+- Next.js Link component provides client-side navigation (no full page reload)
+- The `job_id` returned from `runBacktest()` is the same ID used for `/strategies/${id}` route
+- WebSocket `progress.status === 'completed'` indicates when backtest finishes successfully
+- jobId state is already available in the component from the mutation result
+
+Time taken: ~10 minutes
