@@ -8,6 +8,7 @@ pub mod execution;
 pub mod metrics;
 pub mod portfolio;
 pub mod ranking;
+pub mod strategy;
 pub mod vectorized;
 
 pub use config::{BacktestFidelity, CrossSectionalConfig, VectorizedBacktestConfig};
@@ -25,4 +26,12 @@ pub use ranking::{bottom_k_indices, fractional_rank_descending, top_k_indices};
 pub use vectorized::{
     run_parallel_vectorized_backtests, run_sequential_vectorized_backtests,
     run_vectorized_backtest, VectorizedBacktestResult,
+};
+
+pub use strategy::{
+    BacktestConfig, BacktestResult, EntryMethod, FilterPreset, MarketFilter, Period,
+    RotationPeriod, SelectionMethod, StockFilter, TradeExecution, TradeLog,
+    run_backtest, run_detailed_backtest,
+    BASKET_SIZE, COMMISSION_RATE, INITIAL_CAPITAL, MONTHLY_LOOKBACK_DAYS, TAX_RATE,
+    WEEKLY_LOOKBACK_DAYS,
 };

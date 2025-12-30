@@ -27,3 +27,9 @@ Thumbs.db
 
 # Data files - now tracked in git for reproducibility
 # (previously ignored, but useful to keep for backtest consistency)
+
+# SQLite database files
+data/backtest.db
+data/backtest.db-shm
+data/backtest.db-wal
+

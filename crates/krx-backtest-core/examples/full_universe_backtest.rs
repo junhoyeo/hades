@@ -18,9 +18,11 @@
 //! - 3 Selection Methods (Momentum, VolumeBreakout, Random)
 //! - 2 Entry Methods (Day1, GapDown)
 
-use chrono::{Datelike, NaiveDate, Weekday};
+use krx_backtest_core::strategy::{
+    BacktestConfig, BacktestResult, EntryMethod, FilterPreset, MarketFilter, RotationPeriod,
+    SelectionMethod, TradeLog, run_backtest, run_detailed_backtest, BASKET_SIZE, INITIAL_CAPITAL,
+};
 use krx_data::{DataProvider, ParquetDataProvider, Symbol, OHLCV};
-use krx_market::calendar::KrxCalendar;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::fs;
@@ -50,266 +52,6 @@ fn load_stock_names(data_dir: &PathBuf) -> HashMap<String, String> {
     HashMap::new()
 }
 
-// =============================================================================
-// CONSTANTS
-// =============================================================================
-
-const COMMISSION_RATE: f64 = 0.0005;
-const TAX_RATE: f64 = 0.0015;
-const INITIAL_CAPITAL: i64 = 100_000_000;
-
-const WEEKLY_LOOKBACK_DAYS: usize = 5;
-const MONTHLY_LOOKBACK_DAYS: usize = 20;
-
-const BASKET_SIZE: usize = 10;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum MarketFilter {
-    All,
-    KospiOnly,
-    KosdaqOnly,
-}
-
-impl MarketFilter {
-    fn matches(&self, symbol: &str) -> bool {
-        match self {
-            MarketFilter::All => true,
-            MarketFilter::KospiOnly => symbol.starts_with('0'),
-            MarketFilter::KosdaqOnly => !symbol.starts_with('0'),
-        }
-    }
-
-    fn name(&self) -> &'static str {
-        match self {
-            MarketFilter::All => "ALL",
-            MarketFilter::KospiOnly => "KOSPI",
-            MarketFilter::KosdaqOnly => "KOSDAQ",
-        }
-    }
-}
-
-// =============================================================================
-// FILTER PRESETS
-// =============================================================================
-
-/// Filter preset type for universe selection
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum FilterPreset {
-    Conservative,
-    Moderate,
-    Aggressive,
-}
-
-impl FilterPreset {
-    fn name(&self) -> &'static str {
-        match self {
-            FilterPreset::Conservative => "Conservative",
-            FilterPreset::Moderate => "Moderate",
-            FilterPreset::Aggressive => "Aggressive",
-        }
-    }
-
-    fn all() -> Vec<FilterPreset> {
-        vec![
-            FilterPreset::Conservative,
-            FilterPreset::Moderate,
-            FilterPreset::Aggressive,
-        ]
-    }
-}
-
-/// Filter criteria for stock universe selection
-#[derive(Debug, Clone)]
-struct StockFilter {
-    /// Filter preset name
-    pub preset: FilterPreset,
-    /// Minimum average daily volume (shares) over lookback period
-    pub min_avg_volume: i64,
-    /// Minimum average daily trading value (KRW) over lookback period
-    pub min_avg_value: i64,
-    /// Minimum stock price (KRW) - avoids penny stocks (동전주)
-    pub min_price: i64,
-    /// Minimum activity ratio - must trade on this fraction of days
-    pub min_activity_ratio: f64,
-    /// Lookback days for calculating metrics
-    pub lookback_days: usize,
-}
-
-impl StockFilter {
-    /// Conservative filter: High liquidity, established stocks only
-    fn conservative() -> Self {
-        Self {
-            preset: FilterPreset::Conservative,
-            min_avg_volume: 500_000,           // 500K shares minimum
-            min_avg_value: 5_000_000_000,      // 50억원 minimum
-            min_price: 10_000,                 // 10,000원 minimum
-            min_activity_ratio: 0.90,          // 90% of days must have trading
-            lookback_days: 20,
-        }
-    }
-
-    /// Moderate filter: Balance between liquidity and universe size
-    fn moderate() -> Self {
-        Self {
-            preset: FilterPreset::Moderate,
-            min_avg_volume: 100_000,           // 100K shares minimum
-            min_avg_value: 1_000_000_000,      // 10억원 minimum
-            min_price: 5_000,                  // 5,000원 minimum
-            min_activity_ratio: 0.80,          // 80% of days must have trading
-            lookback_days: 20,
-        }
-    }
-
-    /// Aggressive filter: Maximum universe, minimal filtering
-    fn aggressive() -> Self {
-        Self {
-            preset: FilterPreset::Aggressive,
-            min_avg_volume: 50_000,            // 50K shares minimum
-            min_avg_value: 500_000_000,        // 5억원 minimum
-            min_price: 1_000,                  // 1,000원 minimum
-            min_activity_ratio: 0.70,          // 70% of days must have trading
-            lookback_days: 20,
-        }
-    }
-
-    fn from_preset(preset: FilterPreset) -> Self {
-        match preset {
-            FilterPreset::Conservative => Self::conservative(),
-            FilterPreset::Moderate => Self::moderate(),
-            FilterPreset::Aggressive => Self::aggressive(),
-        }
-    }
-}
-
-// =============================================================================
-// ROTATION PERIODS
-// =============================================================================
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum RotationPeriod {
-    Weekly,
-    Monthly,
-}
-
-impl RotationPeriod {
-    fn name(&self) -> &'static str {
-        match self {
-            RotationPeriod::Weekly => "Weekly",
-            RotationPeriod::Monthly => "Monthly",
-        }
-    }
-
-    fn all() -> Vec<RotationPeriod> {
-        vec![RotationPeriod::Weekly, RotationPeriod::Monthly]
-    }
-
-    fn lookback_days(&self) -> usize {
-        match self {
-            RotationPeriod::Weekly => WEEKLY_LOOKBACK_DAYS,
-            RotationPeriod::Monthly => MONTHLY_LOOKBACK_DAYS,
-        }
-    }
-}
-
-// =============================================================================
-// SELECTION METHODS
-// =============================================================================
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum SelectionMethod {
-    Momentum,
-    VolumeBreakout,
-    Random,
-}
-
-impl SelectionMethod {
-    fn name(&self) -> &'static str {
-        match self {
-            SelectionMethod::Momentum => "Momentum",
-            SelectionMethod::VolumeBreakout => "VolumeBreak",
-            SelectionMethod::Random => "Random",
-        }
-    }
-
-    fn all() -> Vec<SelectionMethod> {
-        vec![
-            SelectionMethod::Momentum,
-            SelectionMethod::VolumeBreakout,
-            SelectionMethod::Random,
-        ]
-    }
-}
-
-// =============================================================================
-// ENTRY METHODS
-// =============================================================================
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum EntryMethod {
-    Day1,
-    GapDown,
-}
-
-impl EntryMethod {
-    fn name(&self) -> &'static str {
-        match self {
-            EntryMethod::Day1 => "Day1",
-            EntryMethod::GapDown => "GapDown",
-        }
-    }
-
-    fn all() -> Vec<EntryMethod> {
-        vec![EntryMethod::Day1, EntryMethod::GapDown]
-    }
-}
-
-// =============================================================================
-// PERIOD DEFINITION
-// =============================================================================
-
-#[derive(Debug, Clone)]
-struct Period {
-    label: String,
-    start_date: i32,
-    end_date: i32,
-}
-
-// =============================================================================
-// BACKTEST RESULT
-// =============================================================================
-
-#[derive(Debug, Clone)]
-struct BacktestResult {
-    filter_preset: FilterPreset,
-    rotation: RotationPeriod,
-    selection: SelectionMethod,
-    entry: EntryMethod,
-    total_return: f64,
-    final_value: i64,
-    num_trades: usize,
-    avg_stocks_passed: f64,
-}
-
-#[derive(Debug, Clone)]
-struct TradeLog {
-    period_label: String,
-    symbol: String,
-    momentum_or_volume_signal: f64,
-    entry_date: i32,
-    entry_price: i64,
-    exit_date: i32,
-    exit_price: i64,
-    shares: i64,
-    return_pct: f64,
-    portfolio_before: i64,
-    portfolio_after: i64,
-    stocks_in_universe: usize,
-}
-
-// =============================================================================
-// UTILITY FUNCTIONS
-// =============================================================================
-
 fn get_data_dir() -> PathBuf {
     let crate_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let data_dir = crate_root.join("../../data/ohlcv");
@@ -318,649 +60,6 @@ fn get_data_dir() -> PathBuf {
     } else {
         PathBuf::from("./data/ohlcv")
     }
-}
-
-fn date_to_i32(date: NaiveDate) -> i32 {
-    date.year() * 10000 + date.month() as i32 * 100 + date.day() as i32
-}
-
-fn i32_to_date(yyyymmdd: i32) -> Option<NaiveDate> {
-    let year = yyyymmdd / 10000;
-    let month = (yyyymmdd / 100) % 100;
-    let day = yyyymmdd % 100;
-    NaiveDate::from_ymd_opt(year, month as u32, day as u32)
-}
-
-fn first_trading_day_in_range(calendar: &KrxCalendar, start: i32, end: i32) -> i32 {
-    let mut current = start;
-    while current <= end {
-        if calendar.is_trading_day(current) {
-            return current;
-        }
-        if let Some(d) = i32_to_date(current) {
-            current = date_to_i32(d + chrono::Duration::days(1));
-        } else {
-            break;
-        }
-    }
-    start
-}
-
-fn last_trading_day_in_range(calendar: &KrxCalendar, start: i32, end: i32) -> i32 {
-    let mut current = end;
-    while current >= start {
-        if calendar.is_trading_day(current) {
-            return current;
-        }
-        if let Some(d) = i32_to_date(current) {
-            current = date_to_i32(d - chrono::Duration::days(1));
-        } else {
-            break;
-        }
-    }
-    end
-}
-
-/// Generate weekly periods from Sep 1 to Dec 29, 2025
-fn generate_weekly_periods() -> Vec<Period> {
-    let calendar = KrxCalendar::load_2025();
-    let mut periods = Vec::new();
-
-    let mut current = match i32_to_date(20250901) {
-        Some(d) => d,
-        None => return periods,
-    };
-    let end = match i32_to_date(20251229) {
-        Some(d) => d,
-        None => return periods,
-    };
-
-    let mut week_num = 1;
-
-    while current <= end {
-        // Find next Monday
-        let week_start = if current.weekday() == Weekday::Mon {
-            current
-        } else {
-            let days_since_monday = current.weekday().num_days_from_monday();
-            current + chrono::Duration::days((7 - days_since_monday) as i64)
-        };
-
-        if week_start > end {
-            break;
-        }
-
-        let week_end = week_start + chrono::Duration::days(4); // Friday
-        let actual_end = if week_end > end { end } else { week_end };
-
-        let start_i32 = date_to_i32(week_start);
-        let end_i32 = date_to_i32(actual_end);
-
-        if calendar.is_trading_day(start_i32) || calendar.is_trading_day(end_i32) {
-            periods.push(Period {
-                label: format!("W{:02}", week_num),
-                start_date: start_i32,
-                end_date: end_i32,
-            });
-            week_num += 1;
-        }
-
-        current = week_start + chrono::Duration::days(7);
-    }
-
-    periods
-}
-
-/// Generate monthly periods for Sep, Oct, Nov, Dec 2025
-fn generate_monthly_periods() -> Vec<Period> {
-    vec![
-        Period {
-            label: "Sep".to_string(),
-            start_date: 20250901,
-            end_date: 20250930,
-        },
-        Period {
-            label: "Oct".to_string(),
-            start_date: 20251001,
-            end_date: 20251031,
-        },
-        Period {
-            label: "Nov".to_string(),
-            start_date: 20251101,
-            end_date: 20251130,
-        },
-        Period {
-            label: "Dec".to_string(),
-            start_date: 20251201,
-            end_date: 20251229,
-        },
-    ]
-}
-
-// =============================================================================
-// FILTERING LOGIC
-// =============================================================================
-
-/// Calculate filtering metrics for a stock at a given date
-fn calculate_stock_metrics(
-    symbol: &str,
-    selection_date: i32,
-    lookback_days: usize,
-    all_data: &HashMap<String, Vec<OHLCV>>,
-) -> Option<(i64, i64, i64, f64, usize)> {
-    let hist = all_data.get(symbol)?;
-    let bars: Vec<&OHLCV> = hist.iter().filter(|b| b.date < selection_date).collect();
-
-    if bars.is_empty() {
-        return None;
-    }
-
-    let start_idx = bars.len().saturating_sub(lookback_days);
-    let recent_bars = &bars[start_idx..];
-
-    if recent_bars.is_empty() {
-        return None;
-    }
-
-    // Calculate average volume
-    let avg_volume = recent_bars.iter().map(|b| b.volume).sum::<i64>() / recent_bars.len() as i64;
-
-    // Calculate average trading value (close * volume as proxy)
-    let avg_value = recent_bars
-        .iter()
-        .map(|b| (b.close * b.volume) / 1000) // Divide by 1000 to avoid overflow
-        .sum::<i64>()
-        * 1000
-        / recent_bars.len() as i64;
-
-    // Get last price
-    let last_price = recent_bars.last()?.close;
-
-    // Calculate activity ratio (days with volume > 0)
-    let active_days = recent_bars.iter().filter(|b| b.volume > 0).count();
-    let activity_ratio = active_days as f64 / recent_bars.len() as f64;
-
-    Some((
-        avg_volume,
-        avg_value,
-        last_price,
-        activity_ratio,
-        recent_bars.len(),
-    ))
-}
-
-/// Filter universe based on criteria, return symbols that pass
-fn filter_universe(
-    universe: &[String],
-    filter: &StockFilter,
-    selection_date: i32,
-    all_data: &HashMap<String, Vec<OHLCV>>,
-) -> Vec<String> {
-    let mut passed = Vec::new();
-
-    for symbol in universe {
-        let metrics = calculate_stock_metrics(symbol, selection_date, filter.lookback_days, all_data);
-
-        if let Some((avg_vol, avg_val, price, activity, data_days)) = metrics {
-            // Check all criteria
-            if data_days >= filter.lookback_days / 2
-                && avg_vol >= filter.min_avg_volume
-                && avg_val >= filter.min_avg_value
-                && price >= filter.min_price
-                && activity >= filter.min_activity_ratio
-            {
-                passed.push(symbol.clone());
-            }
-        }
-    }
-
-    passed
-}
-
-// =============================================================================
-// SELECTION LOGIC
-// =============================================================================
-
-fn get_historical_data(
-    all_data: &HashMap<String, Vec<OHLCV>>,
-    symbol: &str,
-    selection_date: i32,
-) -> Vec<OHLCV> {
-    all_data
-        .get(symbol)
-        .map(|bars| {
-            bars.iter()
-                .filter(|b| b.date < selection_date)
-                .cloned()
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-fn calculate_momentum(bars: &[OHLCV], lookback: usize) -> Option<f64> {
-    if bars.len() < lookback {
-        return None;
-    }
-    let recent = &bars[bars.len().saturating_sub(lookback)..];
-    if recent.is_empty() {
-        return None;
-    }
-    let start_close = recent.first()?.close as f64;
-    let end_close = recent.last()?.close as f64;
-    if start_close == 0.0 {
-        return None;
-    }
-    Some((end_close - start_close) / start_close)
-}
-
-fn calculate_volume_breakout(bars: &[OHLCV], lookback: usize) -> Option<f64> {
-    if bars.len() < lookback {
-        return None;
-    }
-    let recent = &bars[bars.len().saturating_sub(lookback)..];
-    if recent.is_empty() {
-        return None;
-    }
-    let avg_vol: f64 = recent.iter().map(|b| b.volume as f64).sum::<f64>() / recent.len() as f64;
-    let last_vol = recent.last()?.volume as f64;
-    if avg_vol == 0.0 {
-        return None;
-    }
-    Some(last_vol / avg_vol)
-}
-
-fn select_stock(
-    method: SelectionMethod,
-    universe: &[String],
-    selection_date: i32,
-    lookback_days: usize,
-    all_data: &HashMap<String, Vec<OHLCV>>,
-) -> Option<String> {
-    select_stock_with_signal(method, universe, selection_date, lookback_days, all_data)
-        .map(|(s, _)| s)
-}
-
-fn select_stock_with_signal(
-    method: SelectionMethod,
-    universe: &[String],
-    selection_date: i32,
-    lookback_days: usize,
-    all_data: &HashMap<String, Vec<OHLCV>>,
-) -> Option<(String, f64)> {
-    if universe.is_empty() {
-        return None;
-    }
-
-    match method {
-        SelectionMethod::Momentum => {
-            let mut best: Option<(String, f64)> = None;
-            for symbol in universe {
-                let hist = get_historical_data(all_data, symbol, selection_date);
-                if let Some(mom) = calculate_momentum(&hist, lookback_days) {
-                    if best.is_none() || mom > best.as_ref().unwrap().1 {
-                        best = Some((symbol.clone(), mom));
-                    }
-                }
-            }
-            best
-        }
-        SelectionMethod::VolumeBreakout => {
-            let mut best: Option<(String, f64)> = None;
-            for symbol in universe {
-                let hist = get_historical_data(all_data, symbol, selection_date);
-                if let Some(ratio) = calculate_volume_breakout(&hist, lookback_days) {
-                    if best.is_none() || ratio > best.as_ref().unwrap().1 {
-                        best = Some((symbol.clone(), ratio));
-                    }
-                }
-            }
-            best
-        }
-        SelectionMethod::Random => {
-            let seed = selection_date as usize;
-            let idx = seed % universe.len();
-            Some((universe[idx].clone(), 0.0))
-        }
-    }
-}
-
-fn select_top_k_stocks(
-    method: SelectionMethod,
-    universe: &[String],
-    selection_date: i32,
-    lookback_days: usize,
-    all_data: &HashMap<String, Vec<OHLCV>>,
-    k: usize,
-) -> Vec<(String, f64)> {
-    if universe.is_empty() || k == 0 {
-        return Vec::new();
-    }
-
-    match method {
-        SelectionMethod::Momentum => {
-            let mut scored: Vec<(String, f64)> = universe
-                .iter()
-                .filter_map(|symbol| {
-                    let hist = get_historical_data(all_data, symbol, selection_date);
-                    calculate_momentum(&hist, lookback_days).map(|m| (symbol.clone(), m))
-                })
-                .collect();
-            scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-            scored.truncate(k);
-            scored
-        }
-        SelectionMethod::VolumeBreakout => {
-            let mut scored: Vec<(String, f64)> = universe
-                .iter()
-                .filter_map(|symbol| {
-                    let hist = get_historical_data(all_data, symbol, selection_date);
-                    calculate_volume_breakout(&hist, lookback_days).map(|v| (symbol.clone(), v))
-                })
-                .collect();
-            scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-            scored.truncate(k);
-            scored
-        }
-        SelectionMethod::Random => {
-            let seed = selection_date as usize;
-            let mut indices: Vec<usize> = (0..universe.len()).collect();
-            for i in 0..k.min(universe.len()) {
-                let j = (seed + i * 7919) % (universe.len() - i) + i;
-                indices.swap(i, j);
-            }
-            indices
-                .into_iter()
-                .take(k)
-                .map(|i| (universe[i].clone(), 0.0))
-                .collect()
-        }
-    }
-}
-
-// =============================================================================
-// ENTRY LOGIC
-// =============================================================================
-
-fn get_entry_day(method: EntryMethod, bars: &[OHLCV]) -> usize {
-    match method {
-        EntryMethod::Day1 => 0,
-        EntryMethod::GapDown => {
-            // Wait for 2% gap down from previous close
-            for i in 1..bars.len() {
-                let prev_close = bars[i - 1].close as f64;
-                let today_open = bars[i].open as f64;
-                if today_open < prev_close * 0.98 {
-                    return i;
-                }
-            }
-            // Fallback to day 2 if no gap down
-            2.min(bars.len().saturating_sub(1))
-        }
-    }
-}
-
-// =============================================================================
-// TRADE EXECUTION
-// =============================================================================
-
-fn calculate_costs(notional: i64, is_sell: bool) -> i64 {
-    let commission = (notional as f64 * COMMISSION_RATE).round() as i64;
-    let tax = if is_sell {
-        (notional as f64 * TAX_RATE).round() as i64
-    } else {
-        0
-    };
-    commission + tax
-}
-
-struct TradeExecution {
-    entry_date: i32,
-    entry_price: i64,
-    exit_date: i32,
-    exit_price: i64,
-    shares: i64,
-    new_value: i64,
-    return_pct: f64,
-}
-
-fn execute_trade(
-    bars: &[OHLCV],
-    entry_idx: usize,
-    capital: i64,
-) -> Option<(i64, f64)> {
-    execute_trade_detailed(bars, entry_idx, capital).map(|t| (t.new_value, t.return_pct))
-}
-
-fn execute_trade_detailed(
-    bars: &[OHLCV],
-    entry_idx: usize,
-    capital: i64,
-) -> Option<TradeExecution> {
-    if entry_idx >= bars.len() || bars.is_empty() {
-        return None;
-    }
-
-    let entry_bar = &bars[entry_idx];
-    let exit_bar = &bars[bars.len() - 1];
-
-    let entry_price = entry_bar.open;
-    let exit_price = exit_bar.close;
-
-    if entry_price == 0 {
-        return None;
-    }
-
-    let buy_cost = calculate_costs(capital, false);
-    let usable = capital - buy_cost;
-    let shares = usable / entry_price;
-
-    if shares == 0 {
-        return None;
-    }
-
-    let entry_notional = shares * entry_price;
-    let exit_notional = shares * exit_price;
-    let sell_cost = calculate_costs(exit_notional, true);
-
-    let pnl = exit_notional - entry_notional - buy_cost - sell_cost;
-    let new_value = capital + pnl;
-    let return_pct = pnl as f64 / entry_notional as f64 * 100.0;
-
-    Some(TradeExecution {
-        entry_date: entry_bar.date,
-        entry_price,
-        exit_date: exit_bar.date,
-        exit_price,
-        shares,
-        new_value,
-        return_pct,
-    })
-}
-
-// =============================================================================
-// BACKTEST ENGINE
-// =============================================================================
-
-fn run_backtest(
-    filter_preset: FilterPreset,
-    rotation: RotationPeriod,
-    selection: SelectionMethod,
-    entry: EntryMethod,
-    universe: &[String],
-    all_data: &HashMap<String, Vec<OHLCV>>,
-) -> BacktestResult {
-    let calendar = KrxCalendar::load_2025();
-    let filter = StockFilter::from_preset(filter_preset);
-    let lookback_days = rotation.lookback_days();
-
-    let periods = match rotation {
-        RotationPeriod::Weekly => generate_weekly_periods(),
-        RotationPeriod::Monthly => generate_monthly_periods(),
-    };
-
-    let mut portfolio = INITIAL_CAPITAL;
-    let mut num_trades = 0;
-    let mut total_stocks_passed = 0usize;
-    let mut period_count = 0usize;
-
-    for period in &periods {
-        let selection_date = first_trading_day_in_range(&calendar, period.start_date, period.end_date);
-        let end_date = last_trading_day_in_range(&calendar, period.start_date, period.end_date);
-
-        let filtered = filter_universe(universe, &filter, selection_date, all_data);
-        total_stocks_passed += filtered.len();
-        period_count += 1;
-
-        if filtered.is_empty() {
-            continue;
-        }
-
-        let selected = select_top_k_stocks(selection, &filtered, selection_date, lookback_days, all_data, BASKET_SIZE);
-        let actual_k = selected.len();
-        
-        if actual_k == 0 {
-            continue;
-        }
-
-        let capital_per_stock = portfolio / actual_k as i64;
-        let mut period_end_value = 0i64;
-        let mut period_trades = 0;
-
-        for (symbol, _signal) in &selected {
-            let period_bars: Vec<OHLCV> = all_data
-                .get(symbol)
-                .map(|bars| {
-                    bars.iter()
-                        .filter(|b| b.date >= selection_date && b.date <= end_date)
-                        .cloned()
-                        .collect()
-                })
-                .unwrap_or_default();
-
-            if period_bars.is_empty() {
-                period_end_value += capital_per_stock;
-                continue;
-            }
-
-            let entry_idx = get_entry_day(entry, &period_bars);
-
-            if let Some((new_value, _)) = execute_trade(&period_bars, entry_idx, capital_per_stock) {
-                period_end_value += new_value;
-                period_trades += 1;
-            } else {
-                period_end_value += capital_per_stock;
-            }
-        }
-
-        portfolio = period_end_value;
-        num_trades += period_trades;
-    }
-
-    let total_return = (portfolio as f64 / INITIAL_CAPITAL as f64 - 1.0) * 100.0;
-    let avg_stocks_passed = if period_count > 0 {
-        total_stocks_passed as f64 / period_count as f64
-    } else {
-        0.0
-    };
-
-    BacktestResult {
-        filter_preset,
-        rotation,
-        selection,
-        entry,
-        total_return,
-        final_value: portfolio,
-        num_trades,
-        avg_stocks_passed,
-    }
-}
-
-fn run_detailed_backtest(
-    filter_preset: FilterPreset,
-    rotation: RotationPeriod,
-    selection: SelectionMethod,
-    entry: EntryMethod,
-    universe: &[String],
-    all_data: &HashMap<String, Vec<OHLCV>>,
-) -> Vec<TradeLog> {
-    let calendar = KrxCalendar::load_2025();
-    let filter = StockFilter::from_preset(filter_preset);
-    let lookback_days = rotation.lookback_days();
-
-    let periods = match rotation {
-        RotationPeriod::Weekly => generate_weekly_periods(),
-        RotationPeriod::Monthly => generate_monthly_periods(),
-    };
-
-    let mut portfolio = INITIAL_CAPITAL;
-    let mut trade_logs: Vec<TradeLog> = Vec::new();
-
-    for period in &periods {
-        let selection_date = first_trading_day_in_range(&calendar, period.start_date, period.end_date);
-        let end_date = last_trading_day_in_range(&calendar, period.start_date, period.end_date);
-
-        let filtered = filter_universe(universe, &filter, selection_date, all_data);
-        let stocks_count = filtered.len();
-
-        if filtered.is_empty() {
-            continue;
-        }
-
-        let selected = select_top_k_stocks(selection, &filtered, selection_date, lookback_days, all_data, BASKET_SIZE);
-        let actual_k = selected.len();
-        
-        if actual_k == 0 {
-            continue;
-        }
-
-        let capital_per_stock = portfolio / actual_k as i64;
-        let portfolio_before = portfolio;
-        let mut period_end_value = 0i64;
-
-        for (symbol, signal_value) in &selected {
-            let period_bars: Vec<OHLCV> = all_data
-                .get(symbol)
-                .map(|bars| {
-                    bars.iter()
-                        .filter(|b| b.date >= selection_date && b.date <= end_date)
-                        .cloned()
-                        .collect()
-                })
-                .unwrap_or_default();
-
-            if period_bars.is_empty() {
-                period_end_value += capital_per_stock;
-                continue;
-            }
-
-            let entry_idx = get_entry_day(entry, &period_bars);
-
-            if let Some(exec) = execute_trade_detailed(&period_bars, entry_idx, capital_per_stock) {
-                period_end_value += exec.new_value;
-
-                trade_logs.push(TradeLog {
-                    period_label: period.label.clone(),
-                    symbol: symbol.clone(),
-                    momentum_or_volume_signal: signal_value * 100.0,
-                    entry_date: exec.entry_date,
-                    entry_price: exec.entry_price,
-                    exit_date: exec.exit_date,
-                    exit_price: exec.exit_price,
-                    shares: exec.shares,
-                    return_pct: exec.return_pct,
-                    portfolio_before: capital_per_stock,
-                    portfolio_after: exec.new_value,
-                    stocks_in_universe: stocks_count,
-                });
-            } else {
-                period_end_value += capital_per_stock;
-            }
-        }
-
-        portfolio = period_end_value;
-    }
-
-    trade_logs
 }
 
 fn format_krw(price: i64) -> String {
@@ -1057,10 +156,6 @@ fn print_detailed_markdown(trade_logs: &[TradeLog], strategy_name: &str, stock_n
     }
 }
 
-// =============================================================================
-// MAIN
-// =============================================================================
-
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
@@ -1105,7 +200,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let universe_size = universe.len();
     println!("After {} filter: {} symbols", market_filter.name(), universe_size);
 
-    // Load all data
     println!("\nLoading OHLCV data for {} symbols (this may take a moment)...", universe_size);
     let mut provider = ParquetDataProvider::new(&data_dir);
     let mut all_data: HashMap<String, Vec<OHLCV>> = HashMap::new();
@@ -1115,7 +209,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     for symbol_str in &universe {
         let symbol = Symbol::new(symbol_str);
         if provider.load_symbol(&symbol).await.is_ok() {
-            // Load from July 2025 for lookback data through Dec 2025
             if let Ok(bars) = provider.get_ohlcv(&symbol, 20250701, 20251231).await {
                 if !bars.is_empty() {
                     all_data.insert(symbol_str.clone(), bars);
@@ -1126,7 +219,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             failed_count += 1;
         }
 
-        // Progress indicator
         if (loaded_count + failed_count) % 500 == 0 {
             println!("  Progress: {}/{} symbols processed...", loaded_count + failed_count, universe_size);
         }
@@ -1134,7 +226,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("\nLoaded {} symbols with valid data ({} failed/empty)", loaded_count, failed_count);
 
-    // Get list of loaded symbols
     let loaded_universe: Vec<String> = all_data.keys().cloned().collect();
 
     println!("\n{}", "=".repeat(100));
@@ -1150,7 +241,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     println!();
 
-    // Run all backtests
     println!("  Running all strategy combinations...\n");
     let mut all_results: Vec<BacktestResult> = Vec::new();
 
@@ -1158,23 +248,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         for rotation in RotationPeriod::all() {
             for selection in SelectionMethod::all() {
                 for entry in EntryMethod::all() {
-                    let result = run_backtest(
+                    let config = BacktestConfig::new(
                         filter_preset,
                         rotation,
                         selection,
                         entry,
-                        &loaded_universe,
-                        &all_data,
+                        market_filter,
                     );
+                    let result = run_backtest(&config, &loaded_universe, &all_data);
                     all_results.push(result);
                 }
             }
         }
     }
 
-    // ==========================================================================
-    // FILTER COMPARISON
-    // ==========================================================================
     println!("\n{}", "=".repeat(100));
     println!("  FILTER COMPARISON");
     println!("{}", "-".repeat(100));
@@ -1233,9 +320,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     println!("{}", "-".repeat(100));
 
-    // ==========================================================================
-    // BEST STRATEGIES BY CONFIGURATION
-    // ==========================================================================
     println!("\n{}", "=".repeat(100));
     println!("  BEST STRATEGIES BY CONFIGURATION");
     println!("{}", "-".repeat(100));
@@ -1245,7 +329,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     println!("{}", "-".repeat(100));
 
-    // Sort by return
     let mut sorted_results = all_results.clone();
     sorted_results.sort_by(|a, b| b.total_return.partial_cmp(&a.total_return).unwrap());
 
@@ -1262,9 +345,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     println!("{}", "-".repeat(100));
 
-    // ==========================================================================
-    // SUMMARY STATISTICS
-    // ==========================================================================
     println!("\n{}", "=".repeat(100));
     println!("  SUMMARY STATISTICS");
     println!("{}", "=".repeat(100));
@@ -1323,7 +403,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("  Strategies beating random average: {}/{}", beats_random, non_random_count);
 
-    // Weekly vs Monthly comparison
     let weekly_results: Vec<&BacktestResult> = all_results
         .iter()
         .filter(|r| r.rotation == RotationPeriod::Weekly)
@@ -1341,7 +420,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("    Weekly average:  {:>+.2}%", avg_weekly);
     println!("    Monthly average: {:>+.2}%", avg_monthly);
 
-    // Day1 vs GapDown comparison
     let day1_results: Vec<&BacktestResult> = all_results
         .iter()
         .filter(|r| r.entry == EntryMethod::Day1)
@@ -1359,15 +437,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("    Day1 average:    {:>+.2}%", avg_day1);
     println!("    GapDown average: {:>+.2}%", avg_gapdown);
 
-    // ==========================================================================
-    // KEY INSIGHTS
-    // ==========================================================================
     println!("\n{}", "=".repeat(100));
     println!("  KEY INSIGHTS");
     println!("{}", "=".repeat(100));
     println!();
 
-    // Filter insights
     let conservative_avg = all_results
         .iter()
         .filter(|r| r.filter_preset == FilterPreset::Conservative)
@@ -1446,14 +520,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     if let Some(best) = filtered_results.first() {
-        let trade_logs = run_detailed_backtest(
+        let config = BacktestConfig::new(
             best.filter_preset,
             best.rotation,
             best.selection,
             best.entry,
-            &loaded_universe,
-            &all_data,
+            market_filter,
         );
+        let (_, trade_logs) = run_detailed_backtest(&config, &loaded_universe, &all_data);
 
         let strategy_name = format!(
             "{} {} {} {}",
@@ -1472,6 +546,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use krx_backtest_core::strategy::{
+        calculate_costs, calculate_momentum, calculate_volume_breakout, get_entry_day,
+        generate_monthly_periods, generate_weekly_periods, StockFilter,
+    };
 
     #[test]
     fn test_filter_presets() {
@@ -1479,7 +557,6 @@ mod tests {
         let moderate = StockFilter::moderate();
         let aggressive = StockFilter::aggressive();
 
-        // Conservative should be stricter
         assert!(conservative.min_avg_volume > moderate.min_avg_volume);
         assert!(moderate.min_avg_volume > aggressive.min_avg_volume);
 
@@ -1497,7 +574,6 @@ mod tests {
     fn test_generate_weekly_periods() {
         let periods = generate_weekly_periods();
         assert!(!periods.is_empty());
-        // Should have roughly 17 weeks from Sep to Dec
         assert!(periods.len() >= 15 && periods.len() <= 20);
     }
 
@@ -1520,7 +596,6 @@ mod tests {
         ];
 
         let mom = calculate_momentum(&bars, 3).unwrap();
-        // 115/100 - 1 = 0.15
         assert!((mom - 0.15).abs() < 0.01);
     }
 
@@ -1529,11 +604,10 @@ mod tests {
         let bars = vec![
             OHLCV::new(20250101, 100, 110, 95, 105, 1000),
             OHLCV::new(20250102, 105, 115, 100, 110, 1000),
-            OHLCV::new(20250103, 110, 120, 105, 115, 3000), // 3x volume
+            OHLCV::new(20250103, 110, 120, 105, 115, 3000),
         ];
 
         let ratio = calculate_volume_breakout(&bars, 3).unwrap();
-        // 3000 / avg(1000,1000,3000) = 3000 / 1666.67 ≈ 1.8
         assert!(ratio > 1.5 && ratio < 2.0);
     }
 
@@ -1541,28 +615,23 @@ mod tests {
     fn test_entry_methods() {
         let bars = vec![
             OHLCV::new(20250101, 100, 110, 95, 100, 1000),
-            OHLCV::new(20250102, 99, 105, 94, 98, 1000),  // 1% gap down
-            OHLCV::new(20250103, 95, 100, 90, 96, 1000),  // 3% gap down (> 2%)
+            OHLCV::new(20250102, 99, 105, 94, 98, 1000),
+            OHLCV::new(20250103, 95, 100, 90, 96, 1000),
             OHLCV::new(20250104, 96, 102, 94, 100, 1000),
         ];
 
-        // Day1 should return 0
         assert_eq!(get_entry_day(EntryMethod::Day1, &bars), 0);
-
-        // GapDown should return index 2 (first day with > 2% gap down)
         assert_eq!(get_entry_day(EntryMethod::GapDown, &bars), 2);
     }
 
     #[test]
     fn test_costs_calculation() {
-        let notional = 10_000_000; // 1천만원
+        let notional = 10_000_000;
 
-        // Buy: only commission
         let buy_cost = calculate_costs(notional, false);
-        assert_eq!(buy_cost, 5_000); // 0.05%
+        assert_eq!(buy_cost, 5_000);
 
-        // Sell: commission + tax
         let sell_cost = calculate_costs(notional, true);
-        assert_eq!(sell_cost, 20_000); // 0.05% + 0.15%
+        assert_eq!(sell_cost, 20_000);
     }
 }

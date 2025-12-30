@@ -1,0 +1,128 @@
+'use client';
+
+import { use } from 'react';
+import Link from 'next/link';
+import { useStrategy } from '@/hooks/useStrategy';
+import { TradeLogTable } from '@/components/tables';
+import { EquityCurveChart } from '@/components/charts';
+
+interface PageProps {
+  params: Promise<{ id: string }>;
+}
+
+function formatPercent(value: number): string {
+  return `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
+}
+
+function formatKRW(value: number): string {
+  return new Intl.NumberFormat('ko-KR').format(value) + '원';
+}
+
+export default function StrategyDetailPage({ params }: PageProps) {
+  const { id } = use(params);
+  const { data, isLoading, error } = useStrategy(id);
+  
+  if (isLoading) {
+    return (
+      <main className="min-h-screen p-8">
+        <div className="text-center py-8">Loading strategy...</div>
+      </main>
+    );
+  }
+  
+  if (error || !data) {
+    return (
+      <main className="min-h-screen p-8">
+        <div className="text-center py-8 text-red-500">Failed to load strategy</div>
+      </main>
+    );
+  }
+  
+  const { result, trades } = data;
+  
+  // Build equity curve from trades
+  const equityCurve = trades.reduce((acc, trade, idx) => {
+    if (idx === 0 || trade.entry_date !== acc[acc.length - 1]?.date) {
+      const prevValue = acc.length > 0 ? acc[acc.length - 1].value : 100_000_000;
+      const change = prevValue * (trade.return_pct / 100) / 10; // Approximate per-trade contribution
+      acc.push({
+        date: trade.exit_date,
+        value: prevValue + change,
+      });
+    }
+    return acc;
+  }, [] as Array<{ date: number; value: number }>);
+  
+  return (
+    <main className="min-h-screen p-8">
+      <Link href="/" className="text-blue-600 hover:underline mb-4 inline-block">
+        ← 전략 목록으로
+      </Link>
+      
+      <h1 className="text-3xl font-bold mb-2">
+        {result.filter_preset} / {result.rotation} / {result.selection} / {result.entry}
+      </h1>
+      <p className="text-gray-500 uppercase mb-8">{result.market}</p>
+      
+      {/* Stats Cards */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+        <div className="bg-white p-4 rounded-lg shadow">
+          <div className="text-sm text-gray-500">최종 수익률</div>
+          <div className={`text-2xl font-bold ${result.total_return >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+            {formatPercent(result.total_return)}
+          </div>
+        </div>
+        <div className="bg-white p-4 rounded-lg shadow">
+          <div className="text-sm text-gray-500">최종 자산</div>
+          <div className="text-2xl font-bold">{formatKRW(result.final_value)}</div>
+        </div>
+        <div className="bg-white p-4 rounded-lg shadow">
+          <div className="text-sm text-gray-500">승률</div>
+          <div className="text-2xl font-bold">{result.win_rate.toFixed(1)}%</div>
+        </div>
+        <div className="bg-white p-4 rounded-lg shadow">
+          <div className="text-sm text-gray-500">거래 횟수</div>
+          <div className="text-2xl font-bold">{result.num_trades}회</div>
+        </div>
+      </div>
+      
+      {/* More Stats */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+        <div className="bg-white p-4 rounded-lg shadow">
+          <div className="text-sm text-gray-500">평균 수익 (승)</div>
+          <div className="text-xl font-bold text-green-600">{formatPercent(result.avg_win)}</div>
+        </div>
+        <div className="bg-white p-4 rounded-lg shadow">
+          <div className="text-sm text-gray-500">평균 손실 (패)</div>
+          <div className="text-xl font-bold text-red-600">{formatPercent(result.avg_loss)}</div>
+        </div>
+        <div className="bg-white p-4 rounded-lg shadow">
+          <div className="text-sm text-gray-500">최고 수익</div>
+          <div className="text-xl font-bold text-green-600">{formatPercent(result.best_trade)}</div>
+        </div>
+        <div className="bg-white p-4 rounded-lg shadow">
+          <div className="text-sm text-gray-500">최대 손실</div>
+          <div className="text-xl font-bold text-red-600">{formatPercent(result.worst_trade)}</div>
+        </div>
+      </div>
+      
+      {/* Equity Curve */}
+      {equityCurve.length > 0 && (
+        <section className="mb-8">
+          <h2 className="text-xl font-semibold mb-4">수익 곡선</h2>
+          <div className="bg-white p-4 rounded-lg shadow">
+            <EquityCurveChart data={equityCurve} />
+          </div>
+        </section>
+      )}
+      
+      {/* Trade Log */}
+      <section>
+        <h2 className="text-xl font-semibold mb-4">거래 내역 ({trades.length}건)</h2>
+        <div className="bg-white rounded-lg shadow overflow-hidden">
+          <TradeLogTable trades={trades} />
+        </div>
+      </section>
+    </main>
+  );
+}
