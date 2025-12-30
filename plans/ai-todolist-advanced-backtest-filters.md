@@ -425,10 +425,10 @@ df = stock.get_market_net_purchases_of_equities_by_ticker(
 
 **Parallelizable**: NO (final integration)
 
-- [ ] Wire up frontend form to backend API
+- [x] Wire up frontend form to backend API
 - [ ] Add validation for filter ranges
 - [ ] Add loading states during backtest
-- [ ] Display filter criteria in strategy results
+- [x] Display filter criteria in strategy results
 
 ### 5.2 Unit Tests
 
