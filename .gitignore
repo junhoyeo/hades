@@ -24,3 +24,6 @@ Thumbs.db
 # Environment
 .env
 .env.local
+
+# Data files (downloaded via sync_krx_data.py)
+data/
