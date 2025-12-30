@@ -32,3 +32,7 @@ path = "examples/leader_follower_strategy.rs"
 [[example]]
 name = "high_beta_rotation"
 path = "examples/high_beta_rotation.rs"
+
+[[example]]
+name = "full_universe_backtest"
+path = "examples/full_universe_backtest.rs"
