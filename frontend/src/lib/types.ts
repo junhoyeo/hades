@@ -28,6 +28,9 @@ export interface StrategyResult {
   worst_trade: number;
   num_trades: number;
   final_value: number;
+  // Advanced configuration (optional for backwards compatibility)
+  custom_filter?: CustomFilterConfig;
+  selection_config?: SelectionConfig;
 }
 
 export interface TradeLog {

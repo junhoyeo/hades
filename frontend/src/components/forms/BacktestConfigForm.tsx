@@ -7,6 +7,9 @@ import { z } from 'zod';
 import { useBacktestMutation } from '@/hooks/useBacktest';
 import { useBacktestWebSocket } from '@/hooks/useWebSocket';
 import { ProgressBar } from '@/components/ui/ProgressBar';
+import { AdvancedFilterForm } from '@/components/forms/AdvancedFilterForm';
+import { EnsembleSelector } from '@/components/forms/EnsembleSelector';
+import { CustomFilterConfig, SelectionConfig, FILTER_PRESETS } from '@/lib/types';
 
 const configSchema = z.object({
   market: z.enum(['all', 'kospi', 'kosdaq']),
@@ -47,6 +50,11 @@ const FIELD_OPTIONS = {
 export function BacktestConfigForm() {
   const [jobId, setJobId] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [customFilter, setCustomFilter] = useState<CustomFilterConfig>(FILTER_PRESETS.conservative);
+  const [selectionConfig, setSelectionConfig] = useState<SelectionConfig>({
+    type: 'single',
+    single_method: 'momentum',
+  });
   const mutation = useBacktestMutation();
   const { progress, isConnected } = useBacktestWebSocket(jobId);
   
@@ -68,7 +76,11 @@ export function BacktestConfigForm() {
   const onSubmit = async (data: ConfigFormData) => {
     setSubmitError(null);
     try {
-      const result = await mutation.mutateAsync(data);
+      const result = await mutation.mutateAsync({
+        ...data,
+        custom_filter: customFilter,
+        selection_config: selectionConfig,
+      });
       setJobId(result.job_id);
     } catch (error) {
       console.error('Failed to start backtest:', error);
@@ -136,6 +148,16 @@ export function BacktestConfigForm() {
             ))}
           </select>
         </div>
+
+        <AdvancedFilterForm
+          value={customFilter}
+          onChange={setCustomFilter}
+        />
+
+        <EnsembleSelector
+          value={selectionConfig}
+          onChange={setSelectionConfig}
+        />
         
         <button
           type="submit"
