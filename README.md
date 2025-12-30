@@ -112,7 +112,7 @@ Korean market rules and regulations.
 |--------|-------------|
 | `tick` | Tick size table, `snap_to_tick()` |
 | `limits` | ±30% price limits (±15% before 2015-06-15) |
-| `fees` | Transaction tax: 0.18% (KOSPI), 0.18% (KOSDAQ) in 2025 |
+| `fees` | Transaction tax: 0.15% (KOSPI/KOSDAQ) in 2025 |
 | `calendar` | Trading hours, holidays, `TradingPhase` enum |
 | `vi` | Volatility Interruption: 3%/6% dynamic, 10% static |
 
@@ -200,8 +200,8 @@ Data is saved to `data/ohlcv/{ticker}.parquet` with columns:
 |------|-------|-------|
 | Price Limits | ±30% | ±15% before 2015-06-15 |
 | Trading Days/Year | 252 | For annualization |
-| Transaction Tax (KOSPI) | 0.18% | Sell-side only (2025) |
-| Transaction Tax (KOSDAQ) | 0.18% | Sell-side only (2025) |
+| Transaction Tax (KOSPI) | 0.15% | STT 0% + Rural 0.15%, Sell-side only (2025) |
+| Transaction Tax (KOSDAQ) | 0.15% | STT 0.15% + Rural 0%, Sell-side only (2025) |
 | VI Dynamic Threshold | 3% (KOSPI200) / 6% (others) | From session reference |
 | VI Static Threshold | 10% | From previous close |
 | VI Cooling Period | 2 minutes | Max 5 triggers/day |

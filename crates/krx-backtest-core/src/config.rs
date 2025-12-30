@@ -16,8 +16,6 @@
 //!
 //! The default fidelity level is `DailyBars` since most backtests use daily OHLCV data.
 
-use pyo3::prelude::*;
-
 /// Backtest simulation fidelity level.
 ///
 /// Controls the level of detail in the backtesting simulation. Higher fidelity
@@ -53,7 +51,6 @@ use pyo3::prelude::*;
 /// assert!(intraday.simulate_vi_halts());
 /// assert!(intraday.enforce_session_phases());
 /// ```
-#[pyclass(eq, eq_int)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum BacktestFidelity {
     /// Daily bar simulation - VI as slippage, no session phases.
@@ -89,10 +86,8 @@ pub enum BacktestFidelity {
     Intraday,
 }
 
-#[pymethods]
 impl BacktestFidelity {
     /// Creates a new BacktestFidelity with the default value (DailyBars).
-    #[new]
     pub fn new() -> Self {
         Self::default()
     }
@@ -199,14 +194,6 @@ impl BacktestFidelity {
     pub fn is_intraday(&self) -> bool {
         matches!(self, Self::Intraday)
     }
-
-    fn __repr__(&self) -> String {
-        format!("BacktestFidelity.{:?}", self)
-    }
-
-    fn __str__(&self) -> String {
-        self.name().to_string()
-    }
 }
 
 impl std::fmt::Display for BacktestFidelity {
@@ -243,14 +230,12 @@ impl std::fmt::Display for BacktestFidelity {
 /// let default_config = VectorizedBacktestConfig::default();
 /// assert_eq!(default_config.initial_cash, 1_000_000.0);  // 1M KRW default
 /// ```
-#[pyclass]
 #[derive(Clone, Debug, PartialEq)]
 pub struct VectorizedBacktestConfig {
     /// Initial cash in KRW.
     ///
     /// This is the starting capital for the backtest. All trades and fees
     /// will be deducted from this amount.
-    #[pyo3(get, set)]
     pub initial_cash: f64,
 
     /// Commission per trade in basis points (0.01%).
@@ -260,7 +245,6 @@ pub struct VectorizedBacktestConfig {
     /// - 10 bps = 0.10% (traditional broker)
     ///
     /// Applied symmetrically to both buy and sell orders.
-    #[pyo3(get, set)]
     pub commission_bps: f64,
 
     /// Slippage estimate in basis points (0.01%).
@@ -270,7 +254,6 @@ pub struct VectorizedBacktestConfig {
     ///
     /// - 5 bps = typical for liquid large-cap stocks
     /// - 10-20 bps = small/mid-cap or illiquid stocks
-    #[pyo3(get, set)]
     pub slippage_bps: f64,
 
     /// Number of trading days per year for annualization.
@@ -279,7 +262,6 @@ pub struct VectorizedBacktestConfig {
     /// - Korean market: 252 trading days (default)
     /// - US market: 252 trading days
     /// - Crypto (24/7): 365 days
-    #[pyo3(get, set)]
     pub annualization_days: u32,
 
     /// Simulation fidelity level.
@@ -290,7 +272,6 @@ pub struct VectorizedBacktestConfig {
     pub fidelity: BacktestFidelity,
 }
 
-#[pymethods]
 impl VectorizedBacktestConfig {
     /// Creates a new VectorizedBacktestConfig with the specified initial cash.
     ///
@@ -312,8 +293,6 @@ impl VectorizedBacktestConfig {
     /// let config = VectorizedBacktestConfig::new(100_000_000.0);
     /// assert_eq!(config.initial_cash, 100_000_000.0);
     /// ```
-    #[new]
-    #[pyo3(signature = (initial_cash))]
     pub fn new(initial_cash: f64) -> Self {
         Self {
             initial_cash,
@@ -334,7 +313,6 @@ impl VectorizedBacktestConfig {
     /// let config = VectorizedBacktestConfig::default();
     /// assert_eq!(config.get_fidelity(), BacktestFidelity::DailyBars);
     /// ```
-    #[getter]
     pub fn get_fidelity(&self) -> BacktestFidelity {
         self.fidelity
     }
@@ -354,7 +332,6 @@ impl VectorizedBacktestConfig {
     /// config.set_fidelity(BacktestFidelity::Intraday);
     /// assert_eq!(config.fidelity, BacktestFidelity::Intraday);
     /// ```
-    #[setter]
     pub fn set_fidelity(&mut self, fidelity: BacktestFidelity) {
         self.fidelity = fidelity;
     }
@@ -372,7 +349,6 @@ impl VectorizedBacktestConfig {
     /// let config = VectorizedBacktestConfig::for_daily_bars(50_000_000.0);
     /// assert_eq!(config.fidelity, BacktestFidelity::DailyBars);
     /// ```
-    #[staticmethod]
     pub fn for_daily_bars(initial_cash: f64) -> Self {
         Self {
             initial_cash,
@@ -397,7 +373,6 @@ impl VectorizedBacktestConfig {
     /// assert_eq!(config.fidelity, BacktestFidelity::Intraday);
     /// assert!(config.fidelity.simulate_vi_halts());
     /// ```
-    #[staticmethod]
     pub fn for_intraday(initial_cash: f64) -> Self {
         Self {
             initial_cash,
@@ -518,24 +493,6 @@ impl VectorizedBacktestConfig {
     pub fn is_valid(&self) -> bool {
         self.validate().is_empty()
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "VectorizedBacktestConfig(initial_cash={}, commission_bps={}, slippage_bps={}, annualization_days={}, fidelity={:?})",
-            self.initial_cash, self.commission_bps, self.slippage_bps, self.annualization_days, self.fidelity
-        )
-    }
-
-    fn __str__(&self) -> String {
-        format!(
-            "Backtest Config: {}원 capital, {:.1}+{:.1}bps costs, {} days/year, {} fidelity",
-            self.initial_cash,
-            self.commission_bps,
-            self.slippage_bps,
-            self.annualization_days,
-            self.fidelity.name()
-        )
-    }
 }
 
 impl Default for VectorizedBacktestConfig {
@@ -611,14 +568,12 @@ impl std::fmt::Display for VectorizedBacktestConfig {
 /// config.position_size_pct = 0.05;  // 5% per position = 20 stocks max
 /// config.enforce_price_limits = false;  // For backtesting without limit checks
 /// ```
-#[pyclass]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CrossSectionalConfig {
     /// Initial cash in KRW.
     ///
     /// This is the starting capital for the backtest. All trades and fees
     /// will be deducted from this amount.
-    #[pyo3(get, set)]
     pub initial_cash: f64,
 
     /// Commission per trade in basis points (0.01%).
@@ -629,7 +584,6 @@ pub struct CrossSectionalConfig {
     ///
     /// Applied symmetrically to both buy and sell orders.
     /// Note: Korean transaction tax (거래세) is applied separately on sells only.
-    #[pyo3(get, set)]
     pub commission_bps: f64,
 
     /// Slippage estimate in basis points (0.01%).
@@ -639,7 +593,6 @@ pub struct CrossSectionalConfig {
     ///
     /// - 5 bps = typical for liquid large-cap stocks
     /// - 10-20 bps = small/mid-cap or illiquid stocks
-    #[pyo3(get, set)]
     pub slippage_bps: f64,
 
     /// Target position size as a fraction of portfolio (0.0 to 1.0).
@@ -654,7 +607,6 @@ pub struct CrossSectionalConfig {
     /// - Insufficient cash
     /// - Tick size rounding
     /// - Price limit constraints
-    #[pyo3(get, set)]
     pub position_size_pct: f64,
 
     /// Number of trading days per year for annualization.
@@ -663,7 +615,6 @@ pub struct CrossSectionalConfig {
     /// - Korean market: 252 trading days (default)
     /// - US market: 252 trading days
     /// - Crypto (24/7): 365 days
-    #[pyo3(get, set)]
     pub annualization_days: u32,
 
     /// Whether to enforce KRX daily price limits (가격제한폭).
@@ -675,7 +626,6 @@ pub struct CrossSectionalConfig {
     /// - Before 2015-06-15, limits were ±15%
     ///
     /// Set to `false` for simplified backtesting without limit checks.
-    #[pyo3(get, set)]
     pub enforce_price_limits: bool,
 
     /// Whether to enforce KRX tick size rules (호가단위).
@@ -686,7 +636,6 @@ pub struct CrossSectionalConfig {
     /// - Non-aligned prices are snapped to the nearest tick
     ///
     /// Set to `false` for simplified backtesting without tick alignment.
-    #[pyo3(get, set)]
     pub enforce_tick_sizes: bool,
 
     /// Simulation fidelity level.
@@ -697,7 +646,6 @@ pub struct CrossSectionalConfig {
     pub fidelity: BacktestFidelity,
 }
 
-#[pymethods]
 impl CrossSectionalConfig {
     /// Creates a new CrossSectionalConfig with the specified initial cash and position size.
     ///
@@ -723,8 +671,6 @@ impl CrossSectionalConfig {
     /// assert_eq!(config.initial_cash, 100_000_000.0);
     /// assert_eq!(config.position_size_pct, 0.10);
     /// ```
-    #[new]
-    #[pyo3(signature = (initial_cash, position_size_pct))]
     pub fn new(initial_cash: f64, position_size_pct: f64) -> Self {
         Self {
             initial_cash,
@@ -739,13 +685,11 @@ impl CrossSectionalConfig {
     }
 
     /// Gets the current fidelity level.
-    #[getter]
     pub fn get_fidelity(&self) -> BacktestFidelity {
         self.fidelity
     }
 
     /// Sets the fidelity level.
-    #[setter]
     pub fn set_fidelity(&mut self, fidelity: BacktestFidelity) {
         self.fidelity = fidelity;
     }
@@ -763,7 +707,6 @@ impl CrossSectionalConfig {
     /// assert_eq!(config.fidelity, BacktestFidelity::DailyBars);
     /// assert_eq!(config.position_size_pct, 0.05);
     /// ```
-    #[staticmethod]
     pub fn for_daily_bars(initial_cash: f64, position_size_pct: f64) -> Self {
         Self {
             initial_cash,
@@ -791,7 +734,6 @@ impl CrossSectionalConfig {
     /// assert_eq!(config.fidelity, BacktestFidelity::Intraday);
     /// assert!(config.fidelity.simulate_vi_halts());
     /// ```
-    #[staticmethod]
     pub fn for_intraday(initial_cash: f64, position_size_pct: f64) -> Self {
         Self {
             initial_cash,
@@ -819,7 +761,6 @@ impl CrossSectionalConfig {
     /// assert!(!config.enforce_price_limits);
     /// assert!(!config.enforce_tick_sizes);
     /// ```
-    #[staticmethod]
     pub fn for_quick_backtest(initial_cash: f64, position_size_pct: f64) -> Self {
         Self {
             initial_cash,
@@ -958,30 +899,6 @@ impl CrossSectionalConfig {
     pub fn is_valid(&self) -> bool {
         self.validate().is_empty()
     }
-
-    fn __repr__(&self) -> String {
-        format!(
-            "CrossSectionalConfig(initial_cash={}, position_size={:.1}%, enforce_limits={}, enforce_ticks={}, fidelity={:?})",
-            self.initial_cash,
-            self.position_size_pct * 100.0,
-            self.enforce_price_limits,
-            self.enforce_tick_sizes,
-            self.fidelity
-        )
-    }
-
-    fn __str__(&self) -> String {
-        format!(
-            "Cross-Sectional Config: {}원 capital, {:.1}% position size, {:.1}+{:.1}bps costs, limits={}, ticks={}, {} fidelity",
-            self.initial_cash,
-            self.position_size_pct * 100.0,
-            self.commission_bps,
-            self.slippage_bps,
-            if self.enforce_price_limits { "on" } else { "off" },
-            if self.enforce_tick_sizes { "on" } else { "off" },
-            self.fidelity.name()
-        )
-    }
 }
 
 impl Default for CrossSectionalConfig {
@@ -1105,17 +1022,6 @@ mod tests {
     fn test_backtest_fidelity_new() {
         let fidelity = BacktestFidelity::new();
         assert_eq!(fidelity, BacktestFidelity::DailyBars);
-    }
-
-    #[test]
-    fn test_backtest_fidelity_repr_and_str() {
-        let daily = BacktestFidelity::DailyBars;
-        assert_eq!(daily.__repr__(), "BacktestFidelity.DailyBars");
-        assert_eq!(daily.__str__(), "daily_bars");
-
-        let intraday = BacktestFidelity::Intraday;
-        assert_eq!(intraday.__repr__(), "BacktestFidelity.Intraday");
-        assert_eq!(intraday.__str__(), "intraday");
     }
 
     #[test]
@@ -1283,21 +1189,7 @@ mod tests {
     }
 
     #[test]
-    fn test_vectorized_config_repr_and_str() {
-        let config = VectorizedBacktestConfig::new(10_000_000.0);
-        
-        let repr = config.__repr__();
-        assert!(repr.contains("VectorizedBacktestConfig"));
-        assert!(repr.contains("initial_cash=10000000"));
-        assert!(repr.contains("commission_bps=5"));
-        
-        let str_output = config.__str__();
-        assert!(str_output.contains("Backtest Config"));
-        assert!(str_output.contains("원"));
-    }
-
-    #[test]
-    fn test_vectorized_config_pyo3_get_set() {
+    fn test_vectorized_config_field_access() {
         let mut config = VectorizedBacktestConfig::new(1_000_000.0);
         
         config.initial_cash = 50_000_000.0;
@@ -1535,21 +1427,7 @@ mod tests {
     }
 
     #[test]
-    fn test_cross_sectional_config_repr_and_str() {
-        let config = CrossSectionalConfig::new(100_000_000.0, 0.10);
-
-        let repr = config.__repr__();
-        assert!(repr.contains("CrossSectionalConfig"));
-        assert!(repr.contains("initial_cash=100000000"));
-        assert!(repr.contains("position_size=10.0%"));
-
-        let str_output = config.__str__();
-        assert!(str_output.contains("Cross-Sectional Config"));
-        assert!(str_output.contains("원"));
-    }
-
-    #[test]
-    fn test_cross_sectional_config_pyo3_get_set() {
+    fn test_cross_sectional_config_field_access() {
         let mut config = CrossSectionalConfig::default();
 
         config.initial_cash = 50_000_000.0;

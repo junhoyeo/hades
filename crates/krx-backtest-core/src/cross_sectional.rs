@@ -42,7 +42,6 @@
 //! assert_eq!(result.daily_returns.len(), 5);
 //! ```
 
-use pyo3::prelude::*;
 use std::fmt;
 
 /// Result from a cross-sectional (ranking) backtest.
@@ -65,11 +64,6 @@ use std::fmt;
 /// ## Trade Information
 /// - `daily_returns`: Vector of daily portfolio returns for equity curve reconstruction
 /// - `num_trades`: Total number of completed round-trip trades
-///
-/// # PyO3 Integration
-///
-/// This struct is exposed to Python via PyO3 with read-only access to all fields.
-/// Use `#[pyo3(get)]` on each field to enable Python attribute access.
 ///
 /// # Examples
 ///
@@ -97,42 +91,35 @@ use std::fmt;
 /// assert!(result.is_profitable());
 /// assert!(result.has_positive_sharpe());
 /// ```
-#[pyclass]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CrossSectionalResult {
     /// Total cumulative return as a decimal (e.g., 0.35 = 35% return).
-    #[pyo3(get)]
     pub total_return: f64,
 
     /// Annualized Sharpe ratio (risk-adjusted return).
     ///
     /// Calculated as: (annualized_return - risk_free_rate) / annualized_volatility
     /// Uses 252 trading days for Korean market annualization.
-    #[pyo3(get)]
     pub sharpe_ratio: f64,
 
     /// Sortino ratio (downside risk-adjusted return).
     ///
     /// Similar to Sharpe but only considers downside volatility.
     /// More appropriate for strategies with asymmetric returns.
-    #[pyo3(get)]
     pub sortino_ratio: f64,
 
     /// Maximum drawdown as a negative decimal (e.g., -0.12 = -12% drawdown).
     ///
     /// Represents the largest peak-to-trough decline during the backtest period.
-    #[pyo3(get)]
     pub max_drawdown: f64,
 
     /// Calmar ratio: total return divided by absolute maximum drawdown.
     ///
     /// Higher values indicate better risk-adjusted performance.
     /// Typically, Calmar > 1.0 is considered good.
-    #[pyo3(get)]
     pub calmar_ratio: f64,
 
     /// Win rate as a decimal (e.g., 0.58 = 58% winning trades).
-    #[pyo3(get)]
     pub win_rate: f64,
 
     /// Profit factor: gross profit divided by gross loss.
@@ -140,7 +127,6 @@ pub struct CrossSectionalResult {
     /// - profit_factor > 1.0: Strategy is profitable overall
     /// - profit_factor = 1.0: Break-even
     /// - profit_factor < 1.0: Strategy is losing money
-    #[pyo3(get)]
     pub profit_factor: f64,
 
     /// Daily portfolio returns for equity curve reconstruction.
@@ -152,7 +138,6 @@ pub struct CrossSectionalResult {
     /// - Equity curve reconstruction: cumulative product of (1 + returns)
     /// - Custom metric calculation (e.g., rolling Sharpe)
     /// - Visualization of portfolio performance over time
-    #[pyo3(get)]
     pub daily_returns: Vec<f64>,
 
     /// Total number of completed round-trip trades.
@@ -160,7 +145,6 @@ pub struct CrossSectionalResult {
     /// A round-trip trade consists of:
     /// 1. 매수 (Buy): Open a position
     /// 2. 매도 (Sell): Close the position
-    #[pyo3(get)]
     pub num_trades: u32,
 }
 
@@ -438,64 +422,6 @@ impl CrossSectionalResult {
             return 0.0;
         }
         self.daily_returns.iter().sum::<f64>() / self.daily_returns.len() as f64
-    }
-}
-
-/// PyO3 methods for Python integration.
-#[pymethods]
-impl CrossSectionalResult {
-    #[new]
-    #[allow(clippy::too_many_arguments)]
-    #[pyo3(signature = (
-        total_return=0.0,
-        sharpe_ratio=0.0,
-        sortino_ratio=0.0,
-        max_drawdown=0.0,
-        calmar_ratio=0.0,
-        win_rate=0.0,
-        profit_factor=0.0,
-        daily_returns=None,
-        num_trades=0
-    ))]
-    fn py_new(
-        total_return: f64,
-        sharpe_ratio: f64,
-        sortino_ratio: f64,
-        max_drawdown: f64,
-        calmar_ratio: f64,
-        win_rate: f64,
-        profit_factor: f64,
-        daily_returns: Option<Vec<f64>>,
-        num_trades: u32,
-    ) -> Self {
-        Self {
-            total_return,
-            sharpe_ratio,
-            sortino_ratio,
-            max_drawdown,
-            calmar_ratio,
-            win_rate,
-            profit_factor,
-            daily_returns: daily_returns.unwrap_or_default(),
-            num_trades,
-        }
-    }
-
-    /// Returns a string representation for Python.
-    fn __repr__(&self) -> String {
-        format!(
-            "CrossSectionalResult(total_return={:.4}, sharpe={:.2}, max_dd={:.2}%, trades={}, days={})",
-            self.total_return,
-            self.sharpe_ratio,
-            self.max_drawdown_percent(),
-            self.num_trades,
-            self.trading_days()
-        )
-    }
-
-    /// Returns the formatted string for Python str().
-    fn __str__(&self) -> String {
-        format!("{}", self)
     }
 }
 
