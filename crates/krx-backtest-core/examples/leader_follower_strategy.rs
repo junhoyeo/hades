@@ -109,7 +109,7 @@ fn execute_trade(
     bars: &[OHLCV],
     entry_idx: usize,
     capital: i64,
-) -> Option<(i64, i64, i64, i64, i64, f64)> {
+) -> Option<(i32, i64, i32, i64, i64, f64)> {
     if entry_idx >= bars.len() || bars.is_empty() { return None; }
     
     let entry_bar = &bars[entry_idx];
@@ -145,7 +145,7 @@ async fn run_strategy<F>(
     entry_finder: fn(&[OHLCV], &[OHLCV]) -> usize,
 ) -> i64 
 where
-    F: Fn(&SectorPair, &[OHLCV], &[OHLCV]) -> (&StockInfo, &[OHLCV]),
+    F: for<'a> Fn(&'a SectorPair, &'a [OHLCV], &'a [OHLCV]) -> (&'a StockInfo, &'a [OHLCV]),
 {
     println!("\n{}", "=".repeat(95));
     println!("  {}", strategy_name);
