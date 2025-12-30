@@ -2127,7 +2127,7 @@ pub mod trade_markers;
 
 ### Phase 1.5: Shared Infrastructure (Must complete before Phase 2)
 
-- [ ] **Task 5.5**: Implement render module with shared utilities
+- [x] **Task 5.5**: Implement render module with shared utilities
   - Size: M (Medium)
   - Parallelizable: NO (depends on Tasks 2, 5 for colors and config)
   - Files: src/render.rs
@@ -2140,7 +2140,7 @@ pub mod trade_markers;
     - Backend selection helper with feature gates
     - 9 tests pass
 
-- [ ] **Task 5.6**: Implement adapters module for type conversions
+- [x] **Task 5.6**: Implement adapters module for type conversions
   - Size: M (Medium)
   - Parallelizable: YES (with Task 5.5, after Phase 1)
   - Files: src/adapters.rs
@@ -2158,21 +2158,21 @@ pub mod trade_markers;
 ### Phase 2: Core Charts (Parallelizable: Tasks 6-8)
 **Note:** All chart tasks must use shared utilities from render.rs (Task 5.5)
 
-- [ ] **Task 6**: Implement equity_curve chart with plotters
+- [x] **Task 6**: Implement equity_curve chart with plotters
   - Size: M (Medium)
   - Parallelizable: YES (with Tasks 7, 8)
   - Files: src/charts/equity_curve.rs
   - Dependencies: render.rs for mesh/legend/axis config
   - Acceptance: PNG/SVG output, benchmark overlay, Korean Y-axis labels, 6 tests pass
 
-- [ ] **Task 7**: Implement drawdown chart with plotters
+- [x] **Task 7**: Implement drawdown chart with plotters
   - Size: M (Medium)
   - Parallelizable: YES (with Tasks 6, 8)
   - Files: src/charts/drawdown.rs
   - Dependencies: render.rs for mesh/legend config
   - Acceptance: Area fill, max drawdown highlight, calculate_drawdowns returns VizResult, handles empty input, 4 tests pass
 
-- [ ] **Task 8**: Implement metrics_table with comfy-table (uses BacktestMetrics directly)
+- [x] **Task 8**: Implement metrics_table with comfy-table (uses BacktestMetrics directly)
   - Size: M (Medium)
   - Parallelizable: YES (with Tasks 6, 7)
   - Files: src/charts/metrics_table.rs

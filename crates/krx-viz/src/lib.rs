@@ -41,11 +41,11 @@ pub mod error;        // Task 4: VizError enum
 pub mod format;       // Task 3: Korean number/date formatting
 
 // Infrastructure modules
-// pub mod render;      // Task 5.5: Shared rendering utilities
-// pub mod adapters;    // Task 5.6: Type conversions from krx-backtest-core/krx-data
+pub mod render;       // Task 5.5: Shared rendering utilities
+pub mod adapters;     // Task 5.6: Type conversions from krx-backtest-core/krx-data
 
 // Chart modules
-// pub mod charts;      // Tasks 6-11: Chart implementations
+pub mod charts;
 
 // Report module
 // pub mod report;      // Task 12: BacktestReport combining all visualizations

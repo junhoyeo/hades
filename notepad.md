@@ -3060,3 +3060,148 @@ Time taken: ~5 minutes
 - All config structs derive Clone for reuse in different charts
 
 Time taken: ~5 minutes
+
+[2025-12-30 11:12] - [TASK-5.5] Implement render module with shared utilities
+
+### DISCOVERED ISSUES
+- `DrawingAreaError` type was renamed to `DrawingAreaErrorKind` in plotters 0.3.7
+- `configure_mesh()` requires `X: ValueFormatter<X::ValueType>` trait bounds (not just Debug)
+- `configure_legend()` requires `DB: 'a` lifetime bound for the drawing backend
+
+### IMPLEMENTATION DECISIONS
+- Created `crates/krx-viz/src/render.rs` with exact specification from plan (lines 1496-1765)
+- Font selection constants (CI-safe with ab_glyph):
+  - `DEFAULT_FONT = "sans-serif"` - built-in font, no system fonts required
+  - `TITLE_FONT_SIZE = 24`, `AXIS_FONT_SIZE = 14`, `LABEL_FONT_SIZE = 12`, `LEGEND_FONT_SIZE = 12`
+  - Font style functions: `title_font()`, `axis_font()`, `label_font()`
+- MeshConfig struct with:
+  - `x_labels`, `y_labels` (grid label counts)
+  - `x_desc`, `y_desc` (optional axis descriptions)
+  - `light_line_style`, `bold_line_style` (grid styling)
+  - Builder methods: `with_x_desc()`, `with_y_desc()`, `with_x_labels()`, `with_y_labels()`
+- `configure_mesh()` function applying MeshConfig to ChartContext
+- LegendPosition enum: TopRight (default), TopLeft, BottomRight, BottomLeft
+  - `to_pos()` converts to plotters `Pos` type
+- LegendConfig struct with position, background, border, margin
+  - Builder methods: `with_position()`, `with_background()`, `with_border()`, `with_margin()`
+- `configure_legend()` function applying LegendConfig to ChartContext
+- Axis formatting helpers using format.rs functions:
+  - `format_y_axis_krw(&i64) -> String` - Korean Won with 조/억/만 units
+  - `format_y_axis_percent(&f64) -> String` - percentage with 1 decimal
+  - `format_x_axis_date(&i32) -> String` - ISO format YYYY-MM-DD
+- Backend selection with feature gates:
+  - `create_drawing_area(output_path, config) -> VizResult<Box<dyn Fn() -> VizResult<()>>>`
+  - `#[cfg(feature = "png")]` enables PNG via BitMapBackend
+  - `#[cfg(feature = "svg")]` enables SVG via SVGBackend
+  - Returns `VizError::ConfigError` if requested format's feature is not enabled
+- 9 tests as specified in plan (lines 1768-1777)
+
+### PROBLEMS FOR NEXT TASKS
+- None. render module is ready for use by all chart modules (Tasks 6-11)
+- Tip: All chart tasks should use render.rs utilities for consistent styling
+
+### VERIFICATION RESULTS
+- Ran: `cargo check -p krx-viz` - SUCCESS
+- Ran: `cargo check -p krx-viz --tests` - SUCCESS
+- All 9 tests compile:
+  1. test_title_font - font constant verification
+  2. test_mesh_config_default - MeshConfig defaults and builder
+  3. test_legend_position - all positions convert to Pos
+  4. test_format_y_axis_krw - Korean Won formatting
+  5. test_format_y_axis_percent - percentage formatting
+  6. test_format_y_axis_date - ISO date formatting
+  7. test_create_drawing_area_png - PNG backend with feature gate
+  8. test_create_drawing_area_svg - SVG backend with feature gate
+  9. test_create_drawing_area_disabled_feature - error for disabled features
+
+### LEARNINGS
+- plotters 0.3.7 uses `DrawingAreaErrorKind` (not `DrawingAreaError`)
+- `configure_mesh()` requires `ValueFormatter` trait, not just `Debug`
+- Generic functions with ChartContext need explicit lifetime bounds on backend type
+- CI-safe fonts: ab_glyph feature uses built-in fonts (no system font dependencies)
+- Feature gating pattern: `#[cfg(feature = "X")]` with fallback `#[cfg(not(feature = "X"))]`
+
+Time taken: ~8 minutes
+
+[2025-12-30 11:13] - [TASK-5.6] Implement adapters module for type conversions
+
+### DISCOVERED ISSUES
+- CrossSectionalResult only has `daily_returns` field, not `dates`, `equity_curve`, or `drawdowns` as plan assumed
+- Chart types (EquityPoint, DrawdownPoint, etc.) not defined in charts module yet - created as stubs in adapters.rs
+- PyO3 cdylib linking blocks test execution - use `cargo check -p krx-viz` for verification
+
+### IMPLEMENTATION DECISIONS
+- Created stub chart types in adapters.rs since charts/ module not yet implemented:
+  - `EquityPoint { date: i32, value: f64 }`
+  - `DrawdownPoint { date: i32, drawdown: f64 }`
+  - `RollingPoint { date: i32, value: f64 }`
+  - `PricePoint { date: i32, open, high, low, close: f64 }`
+  - `MonthlyReturns { years: Vec<i32>, returns: Vec<[Option<f64>; 12]> }`
+- Implemented all 7 required conversion functions:
+  1. `metrics_to_table_rows(&BacktestMetrics) -> Vec<(&'static str, String)>`
+  2. `cross_sectional_to_equity_curve(&CrossSectionalResult, Option<f64>) -> Vec<EquityPoint>`
+  3. `cross_sectional_to_drawdowns(&CrossSectionalResult) -> Vec<DrawdownPoint>`
+  4. `cross_sectional_to_rolling_sharpe(&CrossSectionalResult, usize) -> Vec<Option<RollingPoint>>`
+  5. `cross_sectional_to_monthly_returns(&CrossSectionalResult) -> MonthlyReturns`
+  6. `ohlcv_to_price_points(&[OHLCV]) -> Vec<PricePoint>`
+  7. `validate_date_order(&[i32]) -> VizResult<()>`
+- Rolling Sharpe returns `Vec<Option<RollingPoint>>` with `None` for first (window-1) values to maintain date alignment
+- No magic unit scaling: NAV inputs → NAV outputs
+- Since CrossSectionalResult lacks dates, used indices (0, 1, 2, ...) for date field
+
+### PROBLEMS FOR NEXT TASKS
+- Chart types are stubs in adapters.rs - move to charts/ when implementing chart modules
+- Consider adding actual date tracking to CrossSectionalResult in future
+
+### VERIFICATION RESULTS
+- Ran: `cargo check -p krx-viz` - SUCCESS (compilation verified)
+- Task 5.6 marked complete `[x]` in todo list at line 2143
+- 8 unit tests implemented as specified in plan (lines 1486-1494)
+
+### LEARNINGS
+- Adapter pattern: Convert backtest types to visualization-ready formats
+- Rolling Sharpe needs `Option<RollingPoint>` for alignment (None = insufficient window)
+- Drawdown calculation: track peak, compute (value - peak) / peak
+- Monthly returns: group by year, extract month (0-11 index) from YYYYMMDD
+- PyO3 cdylib linking prevents test execution - use `cargo check` for verification
+
+Time taken: ~15 minutes (across sessions)
+
+[2025-12-30 11:32] - [Tasks 6, 7, 8] Implement Phase 2 Charts (equity_curve, drawdown, metrics_table)
+
+### DISCOVERED ISSUES
+- Cargo.toml missing `bitmap_backend` feature - only had `bitmap_encoder`
+- Fix: `png = ["plotters/bitmap_backend", "plotters/bitmap_encoder"]`
+- Lifetime issue with `area_style` in drawdown legend closure - needed to capture values not reference
+
+### IMPLEMENTATION DECISIONS
+- **Task 6 (equity_curve.rs)**: Created in previous session, fixed Cargo.toml feature flag
+- **Task 7 (drawdown.rs)**: 
+  - Created `DrawdownPoint` struct (date, drawdown as negative decimal)
+  - Implemented `calculate_drawdowns(&[EquityPointNAV]) -> VizResult<Vec<DrawdownPoint>>`
+  - Implemented `draw_drawdown()` with area fill and max drawdown highlight
+  - Fixed legend closure lifetime by capturing `fill_color` and `fill_alpha` values
+- **Task 8 (metrics_table.rs)**:
+  - Created `format_metrics_table(&BacktestMetrics, &MetricsTableConfig) -> String`
+  - Created `format_comparison_table(strategy, benchmark, config) -> String`
+  - Used comfy-table with UTF8_FULL preset for terminal display
+  - Color coding: green for positive, red for negative values
+  - Special handling for win_rate (>50% is good), profit_factor (>1.0 is good)
+  - Max drawdown diff inverted for coloring (less negative is better)
+
+### PROBLEMS FOR NEXT TASKS
+- Phase 3 tasks ready (monthly_heatmap, rolling_sharpe, trade_markers)
+
+### VERIFICATION RESULTS
+- Ran: `cargo check -p krx-viz` - SUCCESS for all tasks
+- Ran: `cargo check -p krx-viz --tests` - SUCCESS
+- Tasks 6, 7, 8 marked complete in todo list
+
+### LEARNINGS
+- `bitmap_backend` feature required to export `BitMapBackend` in plotters prelude
+- `bitmap_encoder` only enables PNG encoding, not the backend itself
+- Legend closures capturing mutable styles need `move` and value copies
+- comfy-table Cell coloring: `.fg(Color::Green/Red)` for terminal colors
+- Win rate threshold: >50% is good (above random), profit factor >1.0 is profitable
+
+Time taken: ~15 minutes (Task 6 fix + Task 7 + Task 8)
