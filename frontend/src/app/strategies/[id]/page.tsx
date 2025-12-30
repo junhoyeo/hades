@@ -1,5 +1,6 @@
 'use client';
 
+import { useMemo } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useStrategy } from '@/hooks/useStrategy';
@@ -7,6 +8,8 @@ import { useMarketBenchmark } from '@/hooks/useMarketBenchmark';
 import { TradeLogTable } from '@/components/tables';
 import { EquityCurveChart, PercentReturnData } from '@/components/charts';
 import { ConfigurationDisplay } from '@/components/ui';
+
+const INITIAL_CAPITAL = 100_000_000;
 
 function formatPercent(value: number): string {
   return `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
@@ -20,7 +23,60 @@ export default function StrategyDetailPage() {
   const params = useParams();
   const id = params.id as string;
   const { data, isLoading, error } = useStrategy(id);
-  
+
+  const { strategyEquityCurve, startDate, endDate, marketType } = useMemo(() => {
+    if (!data) {
+      return { strategyEquityCurve: [], startDate: 0, endDate: 0, marketType: 'kospi' as const };
+    }
+
+    const { result, trades } = data;
+    
+    const validTrades = trades.filter(t => 
+      t.exit_date && 
+      t.exit_date > 0 && 
+      typeof t.return_pct === 'number' &&
+      Number.isFinite(t.return_pct) &&
+      t.return_pct > -100
+    );
+    const sortedTrades = [...validTrades].sort((a, b) => a.exit_date - b.exit_date);
+
+    const dailyReturnMultipliers = new Map<number, number>();
+    for (const trade of sortedTrades) {
+      const currentMultiplier = dailyReturnMultipliers.get(trade.exit_date) || 1;
+      dailyReturnMultipliers.set(trade.exit_date, currentMultiplier * (1 + trade.return_pct / 100));
+    }
+
+    const curve = Array.from(dailyReturnMultipliers.entries())
+      .sort((a, b) => a[0] - b[0])
+      .reduce<Array<{ date: number; value: number }>>((acc, [date, multiplier]) => {
+        const prevValue = acc.length > 0 ? acc[acc.length - 1].value : INITIAL_CAPITAL;
+        acc.push({ date, value: prevValue * multiplier });
+        return acc;
+      }, []);
+
+    return {
+      strategyEquityCurve: curve,
+      startDate: curve.length > 0 ? curve[0].date : 0,
+      endDate: curve.length > 0 ? curve[curve.length - 1].date : 0,
+      marketType: (result.market === 'all' ? 'kospi' : result.market) as 'kospi' | 'kosdaq',
+    };
+  }, [data]);
+
+  const { data: benchmarkData } = useMarketBenchmark(marketType, startDate, endDate);
+
+  const equityCurve: PercentReturnData[] = useMemo(() => {
+    return strategyEquityCurve.map((point) => {
+      const strategyReturn = ((point.value - INITIAL_CAPITAL) / INITIAL_CAPITAL) * 100;
+      const benchmarkPoint = benchmarkData?.find(b => b.date === point.date);
+      
+      return {
+        date: point.date,
+        strategyReturn,
+        benchmarkReturn: benchmarkPoint?.cumulativeReturn,
+      };
+    });
+  }, [strategyEquityCurve, benchmarkData]);
+
   if (isLoading) {
     return (
       <main className="min-h-screen p-8">
@@ -36,51 +92,8 @@ export default function StrategyDetailPage() {
       </main>
     );
   }
-  
+
   const { result, trades } = data;
-  
-  const INITIAL_CAPITAL = 100_000_000;
-
-  const validTrades = trades.filter(t => 
-    t.exit_date && 
-    t.exit_date > 0 && 
-    typeof t.return_pct === 'number' &&
-    Number.isFinite(t.return_pct) &&
-    t.return_pct > -100
-  );
-  const sortedTrades = [...validTrades].sort((a, b) => a.exit_date - b.exit_date);
-
-  const dailyReturnMultipliers = new Map<number, number>();
-  for (const trade of sortedTrades) {
-    const currentMultiplier = dailyReturnMultipliers.get(trade.exit_date) || 1;
-    dailyReturnMultipliers.set(trade.exit_date, currentMultiplier * (1 + trade.return_pct / 100));
-  }
-
-  const strategyEquityCurve = Array.from(dailyReturnMultipliers.entries())
-    .sort((a, b) => a[0] - b[0])
-    .reduce<Array<{ date: number; value: number }>>((acc, [date, multiplier]) => {
-      const prevValue = acc.length > 0 ? acc[acc.length - 1].value : INITIAL_CAPITAL;
-      acc.push({ date, value: prevValue * multiplier });
-      return acc;
-    }, []);
-
-  const startDate = strategyEquityCurve.length > 0 ? strategyEquityCurve[0].date : 0;
-  const endDate = strategyEquityCurve.length > 0 ? strategyEquityCurve[strategyEquityCurve.length - 1].date : 0;
-
-  const marketType = result.market === 'all' ? 'kospi' : result.market;
-  const { data: benchmarkData } = useMarketBenchmark(marketType, startDate, endDate);
-
-  const equityCurve: PercentReturnData[] = strategyEquityCurve.map((point, index) => {
-    const strategyReturn = ((point.value - INITIAL_CAPITAL) / INITIAL_CAPITAL) * 100;
-    
-    const benchmarkPoint = benchmarkData?.find(b => b.date === point.date);
-    
-    return {
-      date: point.date,
-      strategyReturn,
-      benchmarkReturn: benchmarkPoint?.cumulativeReturn,
-    };
-  });
   
   return (
     <main className="min-h-screen p-8">

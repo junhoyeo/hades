@@ -15,7 +15,7 @@ const configSchema = z.object({
   market: z.enum(['all', 'kospi', 'kosdaq']),
   filter_preset: z.enum(['conservative', 'moderate', 'aggressive']),
   rotation: z.enum(['weekly', 'monthly']),
-  selection: z.enum(['momentum', 'volume_breakout', 'random']),
+  selection: z.enum(['momentum', 'volume_breakout', 'foreign_flow', 'random']),
   entry: z.enum(['day1', 'gap_down']),
 });
 
@@ -39,6 +39,7 @@ const FIELD_OPTIONS = {
   selection: [
     { value: 'momentum', label: '모멘텀 (Momentum)' },
     { value: 'volume_breakout', label: '거래량 돌파 (Volume Breakout)' },
+    { value: 'foreign_flow', label: '외국인 수급 (Foreign Flow)' },
     { value: 'random', label: '랜덤 (Random)' },
   ],
   entry: [
@@ -53,7 +54,7 @@ export function BacktestConfigForm() {
   const [customFilter, setCustomFilter] = useState<CustomFilterConfig>(FILTER_PRESETS.conservative);
   const [selectionConfig, setSelectionConfig] = useState<SelectionConfig>({
     type: 'single',
-    single_method: 'momentum',
+    method: 'momentum',
   });
   const mutation = useBacktestMutation();
   const { progress, isConnected } = useBacktestWebSocket(jobId);

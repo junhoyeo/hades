@@ -17,7 +17,7 @@ export interface StrategyResult {
   id: string;
   filter_preset: 'conservative' | 'moderate' | 'aggressive';
   rotation: 'weekly' | 'monthly';
-  selection: 'momentum' | 'volume_breakout' | 'random';
+  selection: 'momentum' | 'volume_breakout' | 'foreign_flow' | 'random';
   entry: 'day1' | 'gap_down';
   market: 'kospi' | 'kosdaq' | 'all';
   total_return: number;
@@ -75,15 +75,15 @@ export interface EnsembleMethod {
 
 export interface SelectionConfig {
   type: 'single' | 'ensemble';
-  single_method?: 'momentum' | 'volume_breakout' | 'foreign_flow' | 'random';
-  ensemble_methods?: EnsembleMethod[];
+  method?: 'momentum' | 'volume_breakout' | 'foreign_flow' | 'random';
+  methods?: EnsembleMethod[];
 }
 
 export interface BacktestConfig {
   market: 'all' | 'kospi' | 'kosdaq';
   filter_preset: 'conservative' | 'moderate' | 'aggressive';
   rotation: 'weekly' | 'monthly';
-  selection: 'momentum' | 'volume_breakout' | 'random';
+  selection: 'momentum' | 'volume_breakout' | 'foreign_flow' | 'random';
   entry: 'day1' | 'gap_down';
   custom_filter?: CustomFilterConfig;
   selection_config?: SelectionConfig;

@@ -32,8 +32,8 @@ const DEFAULT_FOREIGN_PARAMS: ForeignFlowParams = {
 
 export function EnsembleSelector({ value, onChange }: EnsembleSelectorProps) {
   const [enabledMethods, setEnabledMethods] = useState<Set<SelectionMethodType>>(() => {
-    if (value.type === 'ensemble' && value.ensemble_methods) {
-      return new Set(value.ensemble_methods.map(m => m.method));
+    if (value.type === 'ensemble' && value.methods) {
+      return new Set(value.methods.map(m => m.method));
     }
     return new Set(['momentum']);
   });
@@ -45,8 +45,8 @@ export function EnsembleSelector({ value, onChange }: EnsembleSelectorProps) {
       foreign_flow: 0,
       random: 0,
     };
-    if (value.type === 'ensemble' && value.ensemble_methods) {
-      value.ensemble_methods.forEach(m => {
+    if (value.type === 'ensemble' && value.methods) {
+      value.methods.forEach(m => {
         initial[m.method] = Math.round(m.weight * 100);
       });
     } else {
@@ -77,19 +77,19 @@ export function EnsembleSelector({ value, onChange }: EnsembleSelectorProps) {
     if (type === 'single') {
       onChange({
         type: 'single',
-        single_method: 'momentum',
+        method: 'momentum',
       });
     } else {
       onChange({
         type: 'ensemble',
-        ensemble_methods: buildEnsembleMethods(enabledMethods, weights),
+        methods: buildEnsembleMethods(enabledMethods, weights),
       });
     }
   }, [onChange, enabledMethods, weights, buildEnsembleMethods]);
 
   const handleMethodToggle = useCallback((method: SelectionMethodType) => {
     const newEnabled = new Set(enabledMethods);
-    let newWeights = { ...weights };
+    const newWeights = { ...weights };
 
     if (newEnabled.has(method)) {
       if (newEnabled.size > 1) {
@@ -108,7 +108,7 @@ export function EnsembleSelector({ value, onChange }: EnsembleSelectorProps) {
     setWeights(newWeights);
     onChange({
       type: 'ensemble',
-      ensemble_methods: buildEnsembleMethods(newEnabled, newWeights),
+      methods: buildEnsembleMethods(newEnabled, newWeights),
     });
   }, [enabledMethods, weights, onChange, buildEnsembleMethods]);
 
@@ -117,7 +117,7 @@ export function EnsembleSelector({ value, onChange }: EnsembleSelectorProps) {
     setWeights(newWeights);
     onChange({
       type: 'ensemble',
-      ensemble_methods: buildEnsembleMethods(enabledMethods, newWeights),
+      methods: buildEnsembleMethods(enabledMethods, newWeights),
     });
   }, [weights, enabledMethods, onChange, buildEnsembleMethods]);
 
@@ -132,14 +132,14 @@ export function EnsembleSelector({ value, onChange }: EnsembleSelectorProps) {
     setWeights(newWeights);
     onChange({
       type: 'ensemble',
-      ensemble_methods: buildEnsembleMethods(enabledMethods, newWeights),
+      methods: buildEnsembleMethods(enabledMethods, newWeights),
     });
   }, [totalWeight, weights, enabledMethods, onChange, buildEnsembleMethods]);
 
   const handleSingleMethodChange = useCallback((method: SelectionMethodType) => {
     onChange({
       type: 'single',
-      single_method: method,
+      method: method,
     });
   }, [onChange]);
 
@@ -193,9 +193,9 @@ export function EnsembleSelector({ value, onChange }: EnsembleSelectorProps) {
             >
               <input
                 type="radio"
-                name="single_method"
+                name="method"
                 value={method.key}
-                checked={value.single_method === method.key}
+                checked={value.method === method.key}
                 onChange={() => handleSingleMethodChange(method.key)}
                 className="w-4 h-4 text-blue-600"
               />

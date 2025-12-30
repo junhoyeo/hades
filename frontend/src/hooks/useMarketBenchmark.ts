@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
-import type { OhlcvBar } from '@/lib/types';
 
 export interface BenchmarkData {
   date: number;
@@ -24,10 +23,11 @@ export function useMarketBenchmark(
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
 
+  const shouldFetch = market !== 'all';
+
   useEffect(() => {
-    if (market === 'all') {
-      setData(null);
-      setIsLoading(false);
+    // Skip fetch for 'all' market - handled in return value
+    if (!shouldFetch) {
       return;
     }
 
@@ -81,7 +81,11 @@ export function useMarketBenchmark(
     return () => {
       isMounted = false;
     };
-  }, [market, startDate, endDate]);
+  }, [shouldFetch, market, startDate, endDate]);
+
+  if (!shouldFetch) {
+    return { data: null, isLoading: false, error: null };
+  }
 
   return { data, isLoading, error };
 }

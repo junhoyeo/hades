@@ -69,9 +69,9 @@ export function ConfigurationDisplay({
   const hasCustomFilter = customFilter && isCustomFilter(customFilter, filterPreset);
   const presetInfo = PRESET_LABELS[filterPreset];
   
-  const isEnsemble = selectionConfig?.type === 'ensemble' && selectionConfig.ensemble_methods;
+  const isEnsemble = selectionConfig?.type === 'ensemble' && selectionConfig.methods;
   const singleMethod = selectionConfig?.type === 'single' 
-    ? selectionConfig.single_method 
+    ? selectionConfig.method 
     : selection;
 
   return (
@@ -117,7 +117,7 @@ export function ConfigurationDisplay({
                   앙상블
                 </span>
                 <div className="flex flex-wrap gap-2 mt-2">
-                  {selectionConfig!.ensemble_methods!.map((method, index) => (
+                  {selectionConfig!.methods!.map((method, index) => (
                     <div
                       key={index}
                       className="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 rounded text-sm"
@@ -132,7 +132,7 @@ export function ConfigurationDisplay({
                   ))}
                 </div>
                 <div className="h-2 w-full bg-gray-200 rounded-full overflow-hidden flex mt-2">
-                  {selectionConfig!.ensemble_methods!.map((method, index) => {
+                  {selectionConfig!.methods!.map((method, index) => {
                     const colors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444'];
                     return (
                       <div
