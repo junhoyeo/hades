@@ -14,6 +14,30 @@ High-performance Korean stock (KOSPI/KOSDAQ) backtesting system in Rust with a N
 - **Ensemble Selection**: Weighted multi-factor stock selection (momentum + foreign flow + volume)
 - **Foreign Investor Flow**: Track and rank by 외국인 순매수 (foreign net buying)
 
+## Recent Updates (2024-12)
+
+### 앙상블 구성 상세 보기 (Ensemble Details)
+Strategy detail page now shows complete ensemble configuration:
+- Each method with Korean name (모멘텀, 거래량 돌파, 외국인 수급)
+- Weight percentage with visual bar
+- Method parameters (조회 기간, 기준 지표, 선정 종목 수)
+
+### 백테스트 완료 링크 (Completion Link)
+When backtest completes, shows "상세 결과 보기 →" button linking directly to strategy detail page.
+
+### 일별 수익률 차트 (Daily Equity Chart)
+수익률 비교 chart now displays daily granularity instead of monthly:
+- Strategy equity interpolated to daily using benchmark dates
+- Clearer visualization of daily price movements
+- Stairstep pattern showing equity changes on trade exit days
+
+### Bug Fixes
+- Fixed equity curve calculation (average daily returns instead of multiplication)
+- Fixed custom filter preset button (no longer clears user values)
+- Fixed chart tick formatter (handles all Time types robustly)  
+- Added input validation (frontend NaN checks, backend overflow protection)
+- Wired up `min_avg_trading_value` custom filter to actually work
+
 ## Project Structure
 
 ```
