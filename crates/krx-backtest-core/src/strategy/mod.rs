@@ -451,10 +451,13 @@ pub struct BacktestConfig {
     pub initial_capital: i64,
     /// Basket size (number of stocks to hold)
     pub basket_size: usize,
+    /// Custom override for minimum average trading value (in KRW)
+    /// If Some, this overrides the preset's min_avg_value
+    #[serde(default)]
+    pub min_avg_value_override: Option<i64>,
 }
 
 impl BacktestConfig {
-    /// Create a new backtest configuration.
     #[inline]
     pub fn new(
         filter_preset: FilterPreset,
@@ -471,6 +474,7 @@ impl BacktestConfig {
             market,
             initial_capital: INITIAL_CAPITAL,
             basket_size: BASKET_SIZE,
+            min_avg_value_override: None,
         }
     }
 
@@ -481,23 +485,31 @@ impl BacktestConfig {
         self
     }
 
-    /// Create with custom basket size.
     #[inline]
     pub fn with_basket_size(mut self, size: usize) -> Self {
         self.basket_size = size;
+        self
+    }
+
+    #[inline]
+    pub fn with_min_avg_value_override(mut self, min_avg_value: i64) -> Self {
+        self.min_avg_value_override = Some(min_avg_value);
         self
     }
 }
 
 impl Default for BacktestConfig {
     fn default() -> Self {
-        Self::new(
-            FilterPreset::default(),
-            RotationPeriod::default(),
-            SelectionMethod::default(),
-            EntryMethod::default(),
-            MarketFilter::default(),
-        )
+        Self {
+            filter_preset: FilterPreset::default(),
+            rotation: RotationPeriod::default(),
+            selection: SelectionMethod::default(),
+            entry: EntryMethod::default(),
+            market: MarketFilter::default(),
+            initial_capital: INITIAL_CAPITAL,
+            basket_size: BASKET_SIZE,
+            min_avg_value_override: None,
+        }
     }
 }
 
@@ -1033,14 +1045,16 @@ pub fn execute_trade_detailed(
 // BACKTEST ENGINE
 // =============================================================================
 
-/// Run a backtest with the given configuration.
 pub fn run_backtest(
     config: &BacktestConfig,
     universe: &[String],
     all_data: &HashMap<String, Vec<OHLCV>>,
 ) -> BacktestResult {
     let calendar = KrxCalendar::load_2025();
-    let filter = StockFilter::from_preset(config.filter_preset);
+    let mut filter = StockFilter::from_preset(config.filter_preset);
+    if let Some(min_val) = config.min_avg_value_override {
+        filter.min_avg_value = min_val;
+    }
     let lookback_days = config.rotation.lookback_days();
 
     let periods = match config.rotation {
@@ -1132,14 +1146,16 @@ pub fn run_backtest(
     }
 }
 
-/// Run a backtest with detailed trade logs.
 pub fn run_detailed_backtest(
     config: &BacktestConfig,
     universe: &[String],
     all_data: &HashMap<String, Vec<OHLCV>>,
 ) -> (BacktestResult, Vec<TradeLog>) {
     let calendar = KrxCalendar::load_2025();
-    let filter = StockFilter::from_preset(config.filter_preset);
+    let mut filter = StockFilter::from_preset(config.filter_preset);
+    if let Some(min_val) = config.min_avg_value_override {
+        filter.min_avg_value = min_val;
+    }
     let lookback_days = config.rotation.lookback_days();
 
     let periods = match config.rotation {

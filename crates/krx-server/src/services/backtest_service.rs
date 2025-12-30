@@ -275,7 +275,15 @@ impl BacktestService {
             _ => MarketFilter::All,
         };
         
-        BacktestConfig::new(filter_preset, rotation, selection, entry, market)
+        let mut config = BacktestConfig::new(filter_preset, rotation, selection, entry, market);
+        
+        if let Some(ref custom) = req.custom_filter {
+            if let Some(min_trading_value) = custom.min_avg_trading_value {
+                config.min_avg_value_override = Some(min_trading_value);
+            }
+        }
+        
+        config
     }
     
     fn resolve_selection_method(&self, req: &BacktestRequest) -> SelectionMethod {
@@ -422,7 +430,10 @@ impl BacktestService {
     ) -> (BacktestResult, Vec<TradeLog>) {
         let calendar = KrxCalendar::load_2025();
         let config = self.build_config(req);
-        let filter = StockFilter::from_preset(config.filter_preset);
+        let mut filter = StockFilter::from_preset(config.filter_preset);
+        if let Some(min_val) = config.min_avg_value_override {
+            filter.min_avg_value = min_val;
+        }
         let lookback_days = config.rotation.lookback_days();
         let ensemble_config = self.build_ensemble_config(ensemble_methods);
         
