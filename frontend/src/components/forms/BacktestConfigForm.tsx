@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import Link from 'next/link';
 import { useBacktestMutation } from '@/hooks/useBacktest';
 import { useBacktestWebSocket } from '@/hooks/useWebSocket';
 import { ProgressBar } from '@/components/ui/ProgressBar';
@@ -195,9 +196,15 @@ export function BacktestConfigForm() {
             </div>
           )}
           <ProgressBar progress={progress.progress} message={progress.message} />
-          {isCompleted && (
+          {isCompleted && jobId && (
             <div className="mt-4 p-4 bg-green-50 text-green-700 rounded">
-              백테스트가 완료되었습니다! 결과를 확인하세요.
+              <p className="mb-3">백테스트가 완료되었습니다!</p>
+              <Link
+                href={`/strategies/${jobId}`}
+                className="inline-block px-4 py-2 bg-green-600 text-white font-medium rounded-lg hover:bg-green-700 transition-colors"
+              >
+                상세 결과 보기 →
+              </Link>
             </div>
           )}
         </div>

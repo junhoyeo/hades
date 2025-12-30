@@ -70,14 +70,46 @@ export default function StrategyDetailPage() {
   const { data: benchmarkData } = useMarketBenchmark(marketType, startDate, endDate);
 
   const equityCurve: PercentReturnData[] = useMemo(() => {
+    // If we have benchmark data, use its daily dates for granularity
+    // and carry forward strategy values for dates between trade exits
+    if (benchmarkData && benchmarkData.length > 0) {
+      // Build a map for quick lookup of strategy equity values by date
+      const strategyValueByDate = new Map<number, number>();
+      strategyEquityCurve.forEach((point) => {
+        strategyValueByDate.set(point.date, point.value);
+      });
+
+      // Sort strategy dates to find the last known value before any benchmark date
+      const sortedStrategyDates = [...strategyValueByDate.keys()].sort((a, b) => a - b);
+      
+      // Build daily equity curve using benchmark dates as reference
+      let lastStrategyValue = INITIAL_CAPITAL;
+      
+      return benchmarkData.map((benchmark) => {
+        // Find the most recent strategy value on or before this date
+        for (let i = sortedStrategyDates.length - 1; i >= 0; i--) {
+          if (sortedStrategyDates[i] <= benchmark.date) {
+            lastStrategyValue = strategyValueByDate.get(sortedStrategyDates[i])!;
+            break;
+          }
+        }
+        
+        const strategyReturn = ((lastStrategyValue - INITIAL_CAPITAL) / INITIAL_CAPITAL) * 100;
+        return {
+          date: benchmark.date,
+          strategyReturn,
+          benchmarkReturn: benchmark.cumulativeReturn,
+        };
+      });
+    }
+
+    // Fallback: no benchmark data, use strategy points directly
     return strategyEquityCurve.map((point) => {
       const strategyReturn = ((point.value - INITIAL_CAPITAL) / INITIAL_CAPITAL) * 100;
-      const benchmarkPoint = benchmarkData?.find(b => b.date === point.date);
-      
       return {
         date: point.date,
         strategyReturn,
-        benchmarkReturn: benchmarkPoint?.cumulativeReturn,
+        benchmarkReturn: undefined,
       };
     });
   }, [strategyEquityCurve, benchmarkData]);
