@@ -16,6 +16,8 @@ krx-data = { path = "../krx-data" }
 krx-market = { path = "../krx-market" }
 tokio.workspace = true
 chrono.workspace = true
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
 
 [[example]]
 name = "monthly_rotation"

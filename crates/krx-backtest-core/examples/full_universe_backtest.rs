@@ -21,8 +21,34 @@
 use chrono::{Datelike, NaiveDate, Weekday};
 use krx_data::{DataProvider, ParquetDataProvider, Symbol, OHLCV};
 use krx_market::calendar::KrxCalendar;
+use serde::Deserialize;
 use std::collections::HashMap;
+use std::fs;
 use std::path::PathBuf;
+
+#[derive(Debug, Deserialize)]
+struct SymbolMeta {
+    name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct SyncMetadata {
+    symbols: HashMap<String, SymbolMeta>,
+}
+
+fn load_stock_names(data_dir: &PathBuf) -> HashMap<String, String> {
+    let metadata_path = data_dir.join("_sync_metadata.json");
+    if let Ok(content) = fs::read_to_string(&metadata_path) {
+        if let Ok(metadata) = serde_json::from_str::<SyncMetadata>(&content) {
+            return metadata
+                .symbols
+                .into_iter()
+                .map(|(k, v)| (k, v.name))
+                .collect();
+        }
+    }
+    HashMap::new()
+}
 
 // =============================================================================
 // CONSTANTS
@@ -955,17 +981,24 @@ fn format_date(yyyymmdd: i32) -> String {
     format!("{:02}/{:02}", month, day)
 }
 
-fn print_detailed_markdown(trade_logs: &[TradeLog], strategy_name: &str) {
+fn format_stock_name(symbol: &str, stock_names: &HashMap<String, String>) -> String {
+    match stock_names.get(symbol) {
+        Some(name) => format!("{} ({})", name, symbol),
+        None => symbol.to_string(),
+    }
+}
+
+fn print_detailed_markdown(trade_logs: &[TradeLog], strategy_name: &str, stock_names: &HashMap<String, String>) {
     println!("\n# {} - 상세 거래 내역 ({}종목 동일비중)", strategy_name, BASKET_SIZE);
     println!();
-    println!("| 기간 | 종목코드 | 시그널(%) | 매수일 | 매수가 | 매도일 | 매도가 | 수량 | 수익률(%) | 배분자산 | 유니버스 |");
-    println!("|:----:|:--------:|----------:|:------:|-------:|:------:|-------:|-----:|----------:|---------:|--------:|");
+    println!("| 기간 | 종목 | 시그널(%) | 매수일 | 매수가 | 매도일 | 매도가 | 수량 | 수익률(%) | 배분자산 |");
+    println!("|:----:|:-----|----------:|:------:|-------:|:------:|-------:|-----:|----------:|---------:|");
     
     for log in trade_logs {
         println!(
-            "| {} | {} | {:>+.1}% | {} | {:>10} | {} | {:>10} | {:>6} | {:>+.2}% | {:>12} | {} |",
+            "| {} | {} | {:>+.1}% | {} | {:>10} | {} | {:>10} | {:>6} | {:>+.2}% | {:>12} |",
             log.period_label,
-            log.symbol,
+            format_stock_name(&log.symbol, stock_names),
             log.momentum_or_volume_signal,
             format_date(log.entry_date),
             format_krw(log.entry_price),
@@ -974,7 +1007,6 @@ fn print_detailed_markdown(trade_logs: &[TradeLog], strategy_name: &str) {
             log.shares,
             log.return_pct,
             format_krw(log.portfolio_before),
-            log.stocks_in_universe
         );
     }
 
@@ -1016,8 +1048,8 @@ fn print_detailed_markdown(trade_logs: &[TradeLog], strategy_name: &str) {
         
         let best = trade_logs.iter().max_by(|a, b| a.return_pct.partial_cmp(&b.return_pct).unwrap()).unwrap();
         let worst = trade_logs.iter().min_by(|a, b| a.return_pct.partial_cmp(&b.return_pct).unwrap()).unwrap();
-        println!("- **최고 수익**: {} ({}) {:>+.2}%", best.symbol, best.period_label, best.return_pct);
-        println!("- **최대 손실**: {} ({}) {:>+.2}%", worst.symbol, worst.period_label, worst.return_pct);
+        println!("- **최고 수익**: {} ({}) {:>+.2}%", format_stock_name(&best.symbol, stock_names), best.period_label, best.return_pct);
+        println!("- **최대 손실**: {} ({}) {:>+.2}%", format_stock_name(&worst.symbol, stock_names), worst.period_label, worst.return_pct);
         
         let unique_periods: std::collections::HashSet<&String> = trade_logs.iter().map(|t| &t.period_label).collect();
         println!("- **거래 기간 수**: {}개", unique_periods.len());
@@ -1045,6 +1077,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let data_dir = get_data_dir();
     println!("Data directory: {}", data_dir.display());
     println!("Market filter: {}", market_filter.name());
+
+    let stock_names = load_stock_names(&data_dir);
+    println!("Loaded {} stock names from metadata", stock_names.len());
 
     let provider = ParquetDataProvider::new(&data_dir);
     
@@ -1412,7 +1447,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         best.entry.name()
     );
     
-    print_detailed_markdown(&trade_logs, &strategy_name);
+    print_detailed_markdown(&trade_logs, &strategy_name, &stock_names);
 
     Ok(())
 }
