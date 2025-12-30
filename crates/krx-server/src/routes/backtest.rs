@@ -9,6 +9,183 @@ use uuid::Uuid;
 
 use crate::{error::AppError, state::AppState, services::BacktestService};
 
+// =============================================================================
+// CUSTOM FILTER CONFIG
+// =============================================================================
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CustomFilterConfig {
+    /// Top N by market cap (e.g., 500 = top 500)
+    #[serde(default)]
+    pub market_cap_top_n: Option<u32>,
+
+    /// Min 20-day avg trading value in 억원 (e.g., 10 = 10억원/day)
+    #[serde(default)]
+    pub min_avg_trading_value: Option<i64>,
+
+    /// Min listing age in months (e.g., 13 = 13개월 이상)
+    #[serde(default)]
+    pub min_listing_months: Option<u32>,
+}
+
+// =============================================================================
+// ENSEMBLE SELECTION CONFIG
+// =============================================================================
+
+/// Configuration for a single method in an ensemble.
+///
+/// Each method has a name, weight, and optional parameters.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EnsembleMethodConfig {
+    /// Method name: "momentum", "volume_breakout", "foreign_flow", "random"
+    pub method: String,
+
+    /// Weight for this method (0.0 to 1.0)
+    /// Weights across all methods should sum to 1.0 (or will be auto-normalized)
+    pub weight: f64,
+
+    /// Optional parameters for the method (e.g., foreign_flow lookback_days, metric, top_n)
+    #[serde(default)]
+    pub params: Option<serde_json::Value>,
+}
+
+impl EnsembleMethodConfig {
+    /// Create a new ensemble method configuration.
+    pub fn new(method: impl Into<String>, weight: f64) -> Self {
+        Self {
+            method: method.into(),
+            weight,
+            params: None,
+        }
+    }
+
+    /// Create with custom parameters.
+    pub fn with_params(method: impl Into<String>, weight: f64, params: serde_json::Value) -> Self {
+        Self {
+            method: method.into(),
+            weight,
+            params: Some(params),
+        }
+    }
+}
+
+/// Selection configuration for backtest - either single method or ensemble.
+///
+/// # Examples
+///
+/// Single method (JSON):
+/// ```json
+/// {
+///   "type": "single",
+///   "method": "momentum"
+/// }
+/// ```
+///
+/// Ensemble method (JSON):
+/// ```json
+/// {
+///   "type": "ensemble",
+///   "methods": [
+///     { "method": "momentum", "weight": 0.5 },
+///     { "method": "volume_breakout", "weight": 0.3 },
+///     { "method": "foreign_flow", "weight": 0.2, "params": { "lookback_days": 10 } }
+///   ]
+/// }
+/// ```
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SelectionConfig {
+    /// Use a single selection method
+    Single {
+        /// Method name: "momentum", "volume_breakout", "foreign_flow", "random"
+        method: String,
+    },
+
+    /// Use ensemble with multiple weighted methods
+    Ensemble {
+        /// List of methods with their weights
+        methods: Vec<EnsembleMethodConfig>,
+    },
+}
+
+impl Default for SelectionConfig {
+    fn default() -> Self {
+        SelectionConfig::Single {
+            method: "momentum".to_string(),
+        }
+    }
+}
+
+impl SelectionConfig {
+    /// Create a single method selection config.
+    pub fn single(method: impl Into<String>) -> Self {
+        SelectionConfig::Single {
+            method: method.into(),
+        }
+    }
+
+    /// Create an ensemble selection config.
+    pub fn ensemble(methods: Vec<EnsembleMethodConfig>) -> Self {
+        SelectionConfig::Ensemble { methods }
+    }
+
+    /// Normalize ensemble weights to sum to 1.0.
+    ///
+    /// For single selection, this is a no-op.
+    /// For ensemble, divides each weight by the total sum.
+    pub fn normalize(&mut self) {
+        if let SelectionConfig::Ensemble { methods } = self {
+            let total: f64 = methods.iter().map(|m| m.weight).sum();
+            if total > 0.0 && (total - 1.0).abs() > 0.001 {
+                for method in methods.iter_mut() {
+                    method.weight /= total;
+                }
+            }
+        }
+    }
+
+    /// Check if ensemble weights sum to approximately 1.0.
+    ///
+    /// Returns true for single selection or if ensemble weights sum to 1.0 (±1% tolerance).
+    pub fn is_valid(&self) -> bool {
+        match self {
+            SelectionConfig::Single { method } => !method.is_empty(),
+            SelectionConfig::Ensemble { methods } => {
+                if methods.is_empty() {
+                    return false;
+                }
+                // Check all weights are positive
+                if methods.iter().any(|m| m.weight <= 0.0) {
+                    return false;
+                }
+                // Check all method names are valid
+                let valid_methods = ["momentum", "volume_breakout", "foreign_flow", "random"];
+                if methods.iter().any(|m| !valid_methods.contains(&m.method.to_lowercase().as_str())) {
+                    return false;
+                }
+                // Check weights sum to ~1.0
+                let total: f64 = methods.iter().map(|m| m.weight).sum();
+                (total - 1.0).abs() < 0.01 // Allow 1% tolerance
+            }
+        }
+    }
+
+    /// Get the method names involved in this selection config.
+    pub fn method_names(&self) -> Vec<&str> {
+        match self {
+            SelectionConfig::Single { method } => vec![method.as_str()],
+            SelectionConfig::Ensemble { methods } => {
+                methods.iter().map(|m| m.method.as_str()).collect()
+            }
+        }
+    }
+
+    /// Check if this is an ensemble configuration.
+    pub fn is_ensemble(&self) -> bool {
+        matches!(self, SelectionConfig::Ensemble { .. })
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct BacktestRequest {
     pub market: String,
@@ -16,6 +193,12 @@ pub struct BacktestRequest {
     pub rotation: String,
     pub selection: String,
     pub entry: String,
+
+    #[serde(default)]
+    pub custom_filter: Option<CustomFilterConfig>,
+
+    #[serde(default)]
+    pub selection_config: Option<SelectionConfig>,
 }
 
 #[derive(Debug, Serialize)]
@@ -40,16 +223,29 @@ pub fn router() -> Router<AppState> {
 
 async fn run_backtest(
     State(state): State<AppState>,
-    Json(req): Json<BacktestRequest>,
+    Json(mut req): Json<BacktestRequest>,
 ) -> Result<Json<BacktestJobResponse>, AppError> {
     let job_id = Uuid::new_v4().to_string();
-    
+
+    if let Some(ref mut selection_config) = req.selection_config {
+        if !selection_config.is_valid() {
+            selection_config.normalize();
+            if !selection_config.is_valid() {
+                return Err(AppError::BadRequest(
+                    "Invalid selection_config: ensure methods are valid and weights are positive".to_string()
+                ));
+            }
+        }
+    }
+
     let config_json = serde_json::json!({
         "market": req.market,
         "filter_preset": req.filter_preset,
         "rotation": req.rotation,
         "selection": req.selection,
         "entry": req.entry,
+        "custom_filter": req.custom_filter,
+        "selection_config": req.selection_config,
     }).to_string();
     
     sqlx::query(
@@ -67,8 +263,8 @@ async fn run_backtest(
     .await
     .map_err(|e| AppError::Internal(format!("Failed to create backtest job: {}", e)))?;
     
-    tracing::info!("Created backtest job {} with params: market={}, filter={}, rotation={}, selection={}, entry={}",
-        job_id, req.market, req.filter_preset, req.rotation, req.selection, req.entry);
+    tracing::info!("Created backtest job {} with params: market={}, filter={}, rotation={}, selection={}, entry={}, custom_filter={:?}, selection_config={:?}",
+        job_id, req.market, req.filter_preset, req.rotation, req.selection, req.entry, req.custom_filter, req.selection_config);
     
     let service = BacktestService::new(
         state.db.clone(),
@@ -170,6 +366,64 @@ mod tests {
         assert_eq!(req.rotation, "monthly");
         assert_eq!(req.selection, "momentum");
         assert_eq!(req.entry, "day1");
+        assert!(req.custom_filter.is_none());
+    }
+
+    #[test]
+    fn test_backtest_request_with_custom_filter() {
+        let json = r#"{
+            "market": "all",
+            "filter_preset": "custom",
+            "rotation": "monthly",
+            "selection": "momentum",
+            "entry": "day1",
+            "custom_filter": {
+                "market_cap_top_n": 500,
+                "min_avg_trading_value": 10,
+                "min_listing_months": 13
+            }
+        }"#;
+        
+        let req: BacktestRequest = serde_json::from_str(json).unwrap();
+        assert_eq!(req.filter_preset, "custom");
+        
+        let filter = req.custom_filter.unwrap();
+        assert_eq!(filter.market_cap_top_n, Some(500));
+        assert_eq!(filter.min_avg_trading_value, Some(10));
+        assert_eq!(filter.min_listing_months, Some(13));
+    }
+
+    #[test]
+    fn test_backtest_request_with_partial_custom_filter() {
+        let json = r#"{
+            "market": "kospi",
+            "filter_preset": "custom",
+            "rotation": "weekly",
+            "selection": "volume_breakout",
+            "entry": "gapdown",
+            "custom_filter": {
+                "market_cap_top_n": 200
+            }
+        }"#;
+        
+        let req: BacktestRequest = serde_json::from_str(json).unwrap();
+        let filter = req.custom_filter.unwrap();
+        assert_eq!(filter.market_cap_top_n, Some(200));
+        assert!(filter.min_avg_trading_value.is_none());
+        assert!(filter.min_listing_months.is_none());
+    }
+
+    #[test]
+    fn test_custom_filter_config_serialization() {
+        let filter = CustomFilterConfig {
+            market_cap_top_n: Some(500),
+            min_avg_trading_value: Some(10),
+            min_listing_months: Some(13),
+        };
+        
+        let json = serde_json::to_string(&filter).unwrap();
+        assert!(json.contains("500"));
+        assert!(json.contains("market_cap_top_n"));
     }
 
     #[test]
@@ -210,5 +464,264 @@ mod tests {
         let json = serde_json::to_string(&progress).unwrap();
         assert!(json.contains("test-456"));
         assert!(json.contains("completed"));
+    }
+
+    #[test]
+    fn test_selection_config_single_serialization() {
+        let config = SelectionConfig::Single {
+            method: "momentum".to_string(),
+        };
+        
+        let json = serde_json::to_string(&config).unwrap();
+        assert!(json.contains("\"type\":\"single\""));
+        assert!(json.contains("\"method\":\"momentum\""));
+    }
+
+    #[test]
+    fn test_selection_config_single_deserialization() {
+        let json = r#"{"type": "single", "method": "volume_breakout"}"#;
+        let config: SelectionConfig = serde_json::from_str(json).unwrap();
+        
+        match config {
+            SelectionConfig::Single { method } => assert_eq!(method, "volume_breakout"),
+            _ => panic!("Expected Single variant"),
+        }
+    }
+
+    #[test]
+    fn test_selection_config_ensemble_serialization() {
+        let config = SelectionConfig::Ensemble {
+            methods: vec![
+                EnsembleMethodConfig::new("momentum", 0.6),
+                EnsembleMethodConfig::new("volume_breakout", 0.4),
+            ],
+        };
+        
+        let json = serde_json::to_string(&config).unwrap();
+        assert!(json.contains("\"type\":\"ensemble\""));
+        assert!(json.contains("\"methods\""));
+        assert!(json.contains("momentum"));
+        assert!(json.contains("0.6"));
+    }
+
+    #[test]
+    fn test_selection_config_ensemble_deserialization() {
+        let json = r#"{
+            "type": "ensemble",
+            "methods": [
+                {"method": "momentum", "weight": 0.5},
+                {"method": "volume_breakout", "weight": 0.3},
+                {"method": "foreign_flow", "weight": 0.2, "params": {"lookback_days": 10}}
+            ]
+        }"#;
+        
+        let config: SelectionConfig = serde_json::from_str(json).unwrap();
+        
+        match config {
+            SelectionConfig::Ensemble { methods } => {
+                assert_eq!(methods.len(), 3);
+                assert_eq!(methods[0].method, "momentum");
+                assert!((methods[0].weight - 0.5).abs() < 0.001);
+                assert_eq!(methods[1].method, "volume_breakout");
+                assert!((methods[1].weight - 0.3).abs() < 0.001);
+                assert_eq!(methods[2].method, "foreign_flow");
+                assert!(methods[2].params.is_some());
+            }
+            _ => panic!("Expected Ensemble variant"),
+        }
+    }
+
+    #[test]
+    fn test_selection_config_default() {
+        let config = SelectionConfig::default();
+        match config {
+            SelectionConfig::Single { method } => assert_eq!(method, "momentum"),
+            _ => panic!("Expected Single variant"),
+        }
+    }
+
+    #[test]
+    fn test_selection_config_normalize_weights() {
+        let mut config = SelectionConfig::Ensemble {
+            methods: vec![
+                EnsembleMethodConfig::new("momentum", 3.0),
+                EnsembleMethodConfig::new("volume_breakout", 2.0),
+            ],
+        };
+        
+        config.normalize();
+        
+        if let SelectionConfig::Ensemble { methods } = config {
+            assert!((methods[0].weight - 0.6).abs() < 0.001);
+            assert!((methods[1].weight - 0.4).abs() < 0.001);
+        }
+    }
+
+    #[test]
+    fn test_selection_config_normalize_already_normalized() {
+        let mut config = SelectionConfig::Ensemble {
+            methods: vec![
+                EnsembleMethodConfig::new("momentum", 0.7),
+                EnsembleMethodConfig::new("volume_breakout", 0.3),
+            ],
+        };
+        
+        config.normalize();
+        
+        if let SelectionConfig::Ensemble { methods } = config {
+            assert!((methods[0].weight - 0.7).abs() < 0.001);
+            assert!((methods[1].weight - 0.3).abs() < 0.001);
+        }
+    }
+
+    #[test]
+    fn test_selection_config_is_valid_single() {
+        let config = SelectionConfig::Single {
+            method: "momentum".to_string(),
+        };
+        assert!(config.is_valid());
+        
+        let empty = SelectionConfig::Single {
+            method: "".to_string(),
+        };
+        assert!(!empty.is_valid());
+    }
+
+    #[test]
+    fn test_selection_config_is_valid_ensemble() {
+        let valid = SelectionConfig::Ensemble {
+            methods: vec![
+                EnsembleMethodConfig::new("momentum", 0.6),
+                EnsembleMethodConfig::new("volume_breakout", 0.4),
+            ],
+        };
+        assert!(valid.is_valid());
+        
+        let empty_methods = SelectionConfig::Ensemble { methods: vec![] };
+        assert!(!empty_methods.is_valid());
+        
+        let negative_weight = SelectionConfig::Ensemble {
+            methods: vec![EnsembleMethodConfig::new("momentum", -0.5)],
+        };
+        assert!(!negative_weight.is_valid());
+        
+        let invalid_method = SelectionConfig::Ensemble {
+            methods: vec![EnsembleMethodConfig::new("invalid_method", 1.0)],
+        };
+        assert!(!invalid_method.is_valid());
+    }
+
+    #[test]
+    fn test_selection_config_is_valid_weights_not_summing() {
+        let config = SelectionConfig::Ensemble {
+            methods: vec![
+                EnsembleMethodConfig::new("momentum", 0.3),
+                EnsembleMethodConfig::new("volume_breakout", 0.3),
+            ],
+        };
+        assert!(!config.is_valid());
+    }
+
+    #[test]
+    fn test_selection_config_method_names() {
+        let single = SelectionConfig::single("momentum");
+        assert_eq!(single.method_names(), vec!["momentum"]);
+        
+        let ensemble = SelectionConfig::ensemble(vec![
+            EnsembleMethodConfig::new("momentum", 0.5),
+            EnsembleMethodConfig::new("foreign_flow", 0.5),
+        ]);
+        assert_eq!(ensemble.method_names(), vec!["momentum", "foreign_flow"]);
+    }
+
+    #[test]
+    fn test_selection_config_is_ensemble() {
+        let single = SelectionConfig::single("momentum");
+        assert!(!single.is_ensemble());
+        
+        let ensemble = SelectionConfig::ensemble(vec![
+            EnsembleMethodConfig::new("momentum", 1.0),
+        ]);
+        assert!(ensemble.is_ensemble());
+    }
+
+    #[test]
+    fn test_ensemble_method_config_with_params() {
+        let params = serde_json::json!({
+            "lookback_days": 10,
+            "metric": "net_buy_value",
+            "top_n": 20
+        });
+        
+        let config = EnsembleMethodConfig::with_params("foreign_flow", 0.5, params.clone());
+        assert_eq!(config.method, "foreign_flow");
+        assert!((config.weight - 0.5).abs() < 0.001);
+        assert_eq!(config.params, Some(params));
+    }
+
+    #[test]
+    fn test_backtest_request_with_selection_config_single() {
+        let json = r#"{
+            "market": "kospi",
+            "filter_preset": "moderate",
+            "rotation": "monthly",
+            "selection": "momentum",
+            "entry": "day1",
+            "selection_config": {
+                "type": "single",
+                "method": "volume_breakout"
+            }
+        }"#;
+        
+        let req: BacktestRequest = serde_json::from_str(json).unwrap();
+        assert!(req.selection_config.is_some());
+        
+        let config = req.selection_config.unwrap();
+        match config {
+            SelectionConfig::Single { method } => assert_eq!(method, "volume_breakout"),
+            _ => panic!("Expected Single variant"),
+        }
+    }
+
+    #[test]
+    fn test_backtest_request_with_selection_config_ensemble() {
+        let json = r#"{
+            "market": "all",
+            "filter_preset": "aggressive",
+            "rotation": "weekly",
+            "selection": "momentum",
+            "entry": "gapdown",
+            "selection_config": {
+                "type": "ensemble",
+                "methods": [
+                    {"method": "momentum", "weight": 0.5},
+                    {"method": "volume_breakout", "weight": 0.3},
+                    {"method": "random", "weight": 0.2}
+                ]
+            }
+        }"#;
+        
+        let req: BacktestRequest = serde_json::from_str(json).unwrap();
+        assert!(req.selection_config.is_some());
+        
+        let config = req.selection_config.unwrap();
+        assert!(config.is_valid());
+        assert!(config.is_ensemble());
+        assert_eq!(config.method_names(), vec!["momentum", "volume_breakout", "random"]);
+    }
+
+    #[test]
+    fn test_backtest_request_backward_compatible_no_selection_config() {
+        let json = r#"{
+            "market": "kospi",
+            "filter_preset": "conservative",
+            "rotation": "monthly",
+            "selection": "momentum",
+            "entry": "day1"
+        }"#;
+        
+        let req: BacktestRequest = serde_json::from_str(json).unwrap();
+        assert!(req.selection_config.is_none());
+        assert_eq!(req.selection, "momentum");
     }
 }

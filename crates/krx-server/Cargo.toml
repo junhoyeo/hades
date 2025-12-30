@@ -32,3 +32,4 @@ thiserror = "2.0"
 # Internal crates
 krx-data = { path = "../krx-data" }
 krx-backtest-core = { path = "../krx-backtest-core" }
+krx-market = { path = "../krx-market" }

@@ -4,13 +4,19 @@ use tokio::sync::RwLock;
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
-use krx_data::{ParquetDataProvider, DataProvider, Symbol, OHLCV};
+use krx_data::{ParquetDataProvider, DataProvider, Symbol, OHLCV, ForeignFlowParams};
 use krx_backtest_core::strategy::{
     BacktestConfig, EntryMethod, FilterPreset, MarketFilter, 
     RotationPeriod, SelectionMethod, run_detailed_backtest,
+    EnsembleConfig, WeightedMethod, ensemble_select, select_top_n,
+    calculate_momentum, calculate_volume_breakout, get_historical_data,
+    filter_universe, StockFilter, generate_weekly_periods, generate_monthly_periods,
+    first_trading_day_in_range, last_trading_day_in_range,
+    get_entry_day, execute_trade_detailed, TradeLog, BacktestResult,
 };
+use krx_market::calendar::KrxCalendar;
 
-use crate::routes::backtest::BacktestRequest;
+use crate::routes::backtest::{BacktestRequest, SelectionConfig, EnsembleMethodConfig};
 use crate::state::WsMessage;
 
 pub struct BacktestService {
@@ -65,9 +71,26 @@ impl BacktestService {
         let config = self.build_config(&req);
         let universe: Vec<String> = all_data.keys().cloned().collect();
         
-        self.send_progress(&job_id, "running", 0.4, "Executing trading strategy...");
+        let is_ensemble = self.is_ensemble_mode(&req);
+        let ensemble_methods = if let Some(SelectionConfig::Ensemble { methods }) = &req.selection_config {
+            Some(methods.clone())
+        } else {
+            None
+        };
         
-        let (result, trades) = run_detailed_backtest(&config, &universe, &all_data);
+        if is_ensemble {
+            self.send_progress(&job_id, "running", 0.4, "Executing ensemble trading strategy...");
+        } else {
+            self.send_progress(&job_id, "running", 0.4, "Executing trading strategy...");
+        }
+        
+        let (result, trades) = if is_ensemble {
+            let methods = ensemble_methods.as_ref().unwrap();
+            tracing::info!("Running ensemble backtest with {} methods", methods.len());
+            self.run_ensemble_backtest(&req, &universe, &all_data, methods)
+        } else {
+            run_detailed_backtest(&config, &universe, &all_data)
+        };
         
         self.send_progress(&job_id, "running", 0.7, "Calculating performance metrics...");
         
@@ -86,14 +109,24 @@ impl BacktestService {
             .await;
         
         let result_id = Uuid::new_v4().to_string();
-        let strategy_name = format!(
-            "{}-{}-{}-{}-{}",
-            config.market.name(),
-            config.filter_preset.name(),
-            config.rotation.name(),
-            config.selection.name(),
-            config.entry.name()
-        );
+        let strategy_name = if is_ensemble {
+            self.get_ensemble_strategy_name(&config, ensemble_methods.as_ref().unwrap())
+        } else {
+            format!(
+                "{}-{}-{}-{}-{}",
+                config.market.name(),
+                config.filter_preset.name(),
+                config.rotation.name(),
+                config.selection.name(),
+                config.entry.name()
+            )
+        };
+        
+        let selection_method_name = if is_ensemble {
+            "Ensemble".to_string()
+        } else {
+            config.selection.name().to_string()
+        };
         
         let insert_result = sqlx::query(
             r#"INSERT INTO backtest_results (
@@ -108,7 +141,7 @@ impl BacktestService {
         .bind(&strategy_name)
         .bind(config.filter_preset.name())
         .bind(config.rotation.name())
-        .bind(config.selection.name())
+        .bind(&selection_method_name)
         .bind(config.entry.name())
         .bind(config.market.name())
         .bind(result.total_return)
@@ -229,11 +262,7 @@ impl BacktestService {
             _ => RotationPeriod::Monthly,
         };
         
-        let selection = match req.selection.to_lowercase().as_str() {
-            "volume_breakout" | "volumebreakout" | "volume" => SelectionMethod::VolumeBreakout,
-            "random" => SelectionMethod::Random,
-            _ => SelectionMethod::Momentum,
-        };
+        let selection = self.resolve_selection_method(req);
         
         let entry = match req.entry.to_lowercase().as_str() {
             "gapdown" | "gap_down" => EntryMethod::GapDown,
@@ -247,6 +276,278 @@ impl BacktestService {
         };
         
         BacktestConfig::new(filter_preset, rotation, selection, entry, market)
+    }
+    
+    fn resolve_selection_method(&self, req: &BacktestRequest) -> SelectionMethod {
+        if let Some(ref selection_config) = req.selection_config {
+            match selection_config {
+                SelectionConfig::Single { method } => {
+                    self.string_to_selection_method(method)
+                }
+                SelectionConfig::Ensemble { .. } => {
+                    SelectionMethod::Momentum
+                }
+            }
+        } else {
+            self.string_to_selection_method(&req.selection)
+        }
+    }
+    
+    fn string_to_selection_method(&self, method: &str) -> SelectionMethod {
+        match method.to_lowercase().as_str() {
+            "volume_breakout" | "volumebreakout" | "volume" => SelectionMethod::VolumeBreakout,
+            "foreign_flow" | "foreignflow" => SelectionMethod::ForeignFlow(ForeignFlowParams::default()),
+            "random" => SelectionMethod::Random,
+            _ => SelectionMethod::Momentum,
+        }
+    }
+    
+    fn is_ensemble_mode(&self, req: &BacktestRequest) -> bool {
+        matches!(&req.selection_config, Some(SelectionConfig::Ensemble { .. }))
+    }
+    
+    fn build_ensemble_config(&self, methods: &[EnsembleMethodConfig]) -> EnsembleConfig {
+        let weighted_methods: Vec<WeightedMethod> = methods
+            .iter()
+            .map(|m| {
+                let selection_method = self.string_to_selection_method(&m.method);
+                WeightedMethod::new(selection_method, m.weight)
+            })
+            .collect();
+        
+        let mut config = EnsembleConfig::new(weighted_methods);
+        config.normalize();
+        config
+    }
+    
+    fn calculate_method_scores(
+        &self,
+        candidates: &[String],
+        selection_date: i32,
+        lookback_days: usize,
+        all_data: &HashMap<String, Vec<OHLCV>>,
+        methods: &[EnsembleMethodConfig],
+    ) -> HashMap<String, HashMap<String, f64>> {
+        let mut method_scores: HashMap<String, HashMap<String, f64>> = HashMap::new();
+        
+        for method_config in methods {
+            let method_name = method_config.method.to_lowercase();
+            let mut scores: HashMap<String, f64> = HashMap::new();
+            
+            match method_name.as_str() {
+                "momentum" => {
+                    let all_scores: Vec<(String, f64)> = candidates
+                        .iter()
+                        .filter_map(|symbol| {
+                            let hist = get_historical_data(all_data, symbol, selection_date);
+                            calculate_momentum(&hist, lookback_days)
+                                .map(|score| (symbol.clone(), score))
+                        })
+                        .collect();
+                    
+                    if !all_scores.is_empty() {
+                        let min = all_scores.iter().map(|(_, s)| *s).fold(f64::INFINITY, f64::min);
+                        let max = all_scores.iter().map(|(_, s)| *s).fold(f64::NEG_INFINITY, f64::max);
+                        let range = max - min;
+                        
+                        for (symbol, raw_score) in all_scores {
+                            let normalized = if range > 0.0 {
+                                ((raw_score - min) / range) * 100.0
+                            } else {
+                                50.0
+                            };
+                            scores.insert(symbol, normalized);
+                        }
+                    }
+                }
+                "volume_breakout" | "volumebreakout" | "volume" => {
+                    let all_scores: Vec<(String, f64)> = candidates
+                        .iter()
+                        .filter_map(|symbol| {
+                            let hist = get_historical_data(all_data, symbol, selection_date);
+                            calculate_volume_breakout(&hist, lookback_days)
+                                .map(|score| (symbol.clone(), score))
+                        })
+                        .collect();
+                    
+                    if !all_scores.is_empty() {
+                        let min = all_scores.iter().map(|(_, s)| *s).fold(f64::INFINITY, f64::min);
+                        let max = all_scores.iter().map(|(_, s)| *s).fold(f64::NEG_INFINITY, f64::max);
+                        let range = max - min;
+                        
+                        for (symbol, raw_score) in all_scores {
+                            let normalized = if range > 0.0 {
+                                ((raw_score - min) / range) * 100.0
+                            } else {
+                                50.0
+                            };
+                            scores.insert(symbol, normalized);
+                        }
+                    }
+                }
+                "foreign_flow" | "foreignflow" => {
+                    for symbol in candidates {
+                        scores.insert(symbol.clone(), 50.0);
+                    }
+                }
+                "random" => {
+                    for (i, symbol) in candidates.iter().enumerate() {
+                        let pseudo_random = ((selection_date as usize + i * 7919) % 100) as f64;
+                        scores.insert(symbol.clone(), pseudo_random);
+                    }
+                }
+                _ => {}
+            }
+            
+            if !scores.is_empty() {
+                method_scores.insert(method_name, scores);
+            }
+        }
+        
+        method_scores
+    }
+    
+    fn run_ensemble_backtest(
+        &self,
+        req: &BacktestRequest,
+        universe: &[String],
+        all_data: &HashMap<String, Vec<OHLCV>>,
+        ensemble_methods: &[EnsembleMethodConfig],
+    ) -> (BacktestResult, Vec<TradeLog>) {
+        let calendar = KrxCalendar::load_2025();
+        let config = self.build_config(req);
+        let filter = StockFilter::from_preset(config.filter_preset);
+        let lookback_days = config.rotation.lookback_days();
+        let ensemble_config = self.build_ensemble_config(ensemble_methods);
+        
+        let periods = match config.rotation {
+            RotationPeriod::Weekly => generate_weekly_periods(),
+            RotationPeriod::Monthly => generate_monthly_periods(),
+        };
+        
+        let mut portfolio = config.initial_capital;
+        let mut num_trades = 0;
+        let mut total_stocks_passed = 0usize;
+        let mut period_count = 0usize;
+        let mut trade_logs: Vec<TradeLog> = Vec::new();
+        
+        for period in &periods {
+            let selection_date = first_trading_day_in_range(&calendar, period.start_date, period.end_date);
+            let end_date = last_trading_day_in_range(&calendar, period.start_date, period.end_date);
+            
+            let filtered = filter_universe(universe, &filter, selection_date, all_data);
+            let stocks_count = filtered.len();
+            total_stocks_passed += stocks_count;
+            period_count += 1;
+            
+            if filtered.is_empty() {
+                continue;
+            }
+            
+            let method_scores = self.calculate_method_scores(
+                &filtered,
+                selection_date,
+                lookback_days,
+                all_data,
+                ensemble_methods,
+            );
+            
+            let ensemble_results = ensemble_select(&filtered, &method_scores, &ensemble_config);
+            let selected_symbols = select_top_n(ensemble_results.clone(), config.basket_size);
+            let actual_k = selected_symbols.len();
+            
+            if actual_k == 0 {
+                continue;
+            }
+            
+            let capital_per_stock = portfolio / actual_k as i64;
+            let mut period_end_value = 0i64;
+            let mut period_trades = 0;
+            
+            let score_map: HashMap<String, f64> = ensemble_results.into_iter().collect();
+            
+            for symbol in &selected_symbols {
+                let period_bars: Vec<OHLCV> = all_data
+                    .get(symbol)
+                    .map(|bars| {
+                        bars.iter()
+                            .filter(|b| b.date >= selection_date && b.date <= end_date)
+                            .cloned()
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                
+                if period_bars.is_empty() {
+                    period_end_value += capital_per_stock;
+                    continue;
+                }
+                
+                let entry_idx = get_entry_day(config.entry, &period_bars);
+                
+                if let Some(exec) = execute_trade_detailed(&period_bars, entry_idx, capital_per_stock) {
+                    period_end_value += exec.new_value;
+                    period_trades += 1;
+                    
+                    let signal_value = score_map.get(symbol).copied().unwrap_or(0.0);
+                    
+                    trade_logs.push(TradeLog {
+                        period_label: period.label.clone(),
+                        symbol: symbol.clone(),
+                        momentum_or_volume_signal: signal_value,
+                        entry_date: exec.entry_date,
+                        entry_price: exec.entry_price,
+                        exit_date: exec.exit_date,
+                        exit_price: exec.exit_price,
+                        shares: exec.shares,
+                        return_pct: exec.return_pct,
+                        portfolio_before: capital_per_stock,
+                        portfolio_after: exec.new_value,
+                        stocks_in_universe: stocks_count,
+                    });
+                } else {
+                    period_end_value += capital_per_stock;
+                }
+            }
+            
+            portfolio = period_end_value;
+            num_trades += period_trades;
+        }
+        
+        let total_return = (portfolio as f64 / config.initial_capital as f64 - 1.0) * 100.0;
+        let avg_stocks_passed = if period_count > 0 {
+            total_stocks_passed as f64 / period_count as f64
+        } else {
+            0.0
+        };
+        
+        let result = BacktestResult {
+            filter_preset: config.filter_preset,
+            rotation: config.rotation,
+            selection: SelectionMethod::Momentum,
+            entry: config.entry,
+            total_return,
+            final_value: portfolio,
+            num_trades,
+            avg_stocks_passed,
+        };
+        
+        (result, trade_logs)
+    }
+    
+    fn get_ensemble_strategy_name(&self, config: &BacktestConfig, methods: &[EnsembleMethodConfig]) -> String {
+        let method_names: Vec<String> = methods
+            .iter()
+            .map(|m| format!("{}({:.0}%)", m.method, m.weight * 100.0))
+            .collect();
+        
+        format!(
+            "{}-{}-{}-Ensemble[{}]-{}",
+            config.market.name(),
+            config.filter_preset.name(),
+            config.rotation.name(),
+            method_names.join("+"),
+            config.entry.name()
+        )
     }
     
     fn calculate_metrics(&self, trades: &[krx_backtest_core::strategy::TradeLog]) -> (f64, f64, f64, f64, f64) {
