@@ -28,13 +28,37 @@ use std::path::PathBuf;
 // CONSTANTS
 // =============================================================================
 
-const COMMISSION_RATE: f64 = 0.0005; // 0.05%
-const TAX_RATE: f64 = 0.0015; // 0.15%
-const INITIAL_CAPITAL: i64 = 100_000_000; // 1억원
+const COMMISSION_RATE: f64 = 0.0005;
+const TAX_RATE: f64 = 0.0015;
+const INITIAL_CAPITAL: i64 = 100_000_000;
 
-// Lookback periods for signals
 const WEEKLY_LOOKBACK_DAYS: usize = 5;
 const MONTHLY_LOOKBACK_DAYS: usize = 20;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MarketFilter {
+    All,
+    KospiOnly,
+    KosdaqOnly,
+}
+
+impl MarketFilter {
+    fn matches(&self, symbol: &str) -> bool {
+        match self {
+            MarketFilter::All => true,
+            MarketFilter::KospiOnly => symbol.starts_with('0'),
+            MarketFilter::KosdaqOnly => !symbol.starts_with('0'),
+        }
+    }
+
+    fn name(&self) -> &'static str {
+        match self {
+            MarketFilter::All => "ALL",
+            MarketFilter::KospiOnly => "KOSPI",
+            MarketFilter::KosdaqOnly => "KOSDAQ",
+        }
+    }
+}
 
 // =============================================================================
 // FILTER PRESETS
@@ -913,19 +937,34 @@ fn print_detailed_markdown(trade_logs: &[TradeLog], strategy_name: &str) {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<String> = std::env::args().collect();
+    let market_filter = if args.len() > 1 {
+        match args[1].to_uppercase().as_str() {
+            "KOSPI" => MarketFilter::KospiOnly,
+            "KOSDAQ" => MarketFilter::KosdaqOnly,
+            _ => MarketFilter::All,
+        }
+    } else {
+        MarketFilter::All
+    };
+
     let data_dir = get_data_dir();
     println!("Data directory: {}", data_dir.display());
+    println!("Market filter: {}", market_filter.name());
 
-    // Initialize provider and load all symbols
     let provider = ParquetDataProvider::new(&data_dir);
     
     println!("\nScanning for available symbols...");
     let all_symbols = provider.list_symbols().await?;
-    let universe_size = all_symbols.len();
-    println!("Found {} symbols in data/ohlcv/", universe_size);
+    println!("Found {} total symbols in data/ohlcv/", all_symbols.len());
 
-    // Convert symbols to strings
-    let universe: Vec<String> = all_symbols.iter().map(|s| s.as_str().to_string()).collect();
+    let universe: Vec<String> = all_symbols
+        .iter()
+        .map(|s| s.as_str().to_string())
+        .filter(|s| market_filter.matches(s))
+        .collect();
+    let universe_size = universe.len();
+    println!("After {} filter: {} symbols", market_filter.name(), universe_size);
 
     // Load all data
     println!("\nLoading OHLCV data for {} symbols (this may take a moment)...", universe_size);
@@ -959,9 +998,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Get list of loaded symbols
     let loaded_universe: Vec<String> = all_data.keys().cloned().collect();
 
-    // Print header
     println!("\n{}", "=".repeat(100));
-    println!("  FULL UNIVERSE BACKTEST - {} KOSPI/KOSDAQ STOCKS", loaded_universe.len());
+    println!("  FULL UNIVERSE BACKTEST - {} {} STOCKS", loaded_universe.len(), market_filter.name());
     println!("{}", "=".repeat(100));
     println!();
     println!("  Test Matrix: {} filters × {} rotations × {} selections × {} entries = {} combinations",
