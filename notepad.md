@@ -56,24 +56,22 @@
 
 ## OPTIMIZATION RESULTS (2025-12-30)
 
-### Best Strategies Ranked
+### Strategy Analysis
 
-| Rank | Strategy | Return | vs Baseline |
-|------|----------|--------|-------------|
-| 1 | RSI<40 Entry + Hold to End | **+625.31%** | +10.2M KRW |
-| 2 | Original (First Day→End) | +615.07% | baseline |
-| 3-5 | Various profit targets | +400-543% | -72M to -214M |
+After fixing RSI lookahead bias (signal at close → execute NEXT day open):
+- **Original (First Day Open)**: +615.07% = **Best realistic strategy**
+- RSI<40 with proper execution: Falls back to first-day entry (no early signals)
 
 ### Key Insight
 **In strongly trending markets, HOLDING beats active management!**
 - Trailing stops hurt returns (exit too early)
 - Profit targets cap upside
 - Stock selection was the real alpha driver
+- Early entry timing provides minimal edge when momentum is strong
 
-### Optimization Improvement
-- Original: 715,065,086 KRW (+615.07%)
-- Optimized: 725,307,064 KRW (+625.31%)
-- Extra Profit: **+10,241,978 KRW**
+### Final Results
+- **Total Return: +615.07%** (100M → 715M KRW)
+- Simple first-day entry strategy was near-optimal
 
 ---
 

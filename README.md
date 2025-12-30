@@ -112,7 +112,7 @@ Korean market rules and regulations.
 |--------|-------------|
 | `tick` | Tick size table, `snap_to_tick()` |
 | `limits` | ±30% price limits (±15% before 2015-06-15) |
-| `fees` | Transaction tax: 0.18% (KOSPI), 0.18% (KOSDAQ) in 2025 |
+| `fees` | Transaction tax: 0.15% (KOSPI/KOSDAQ) in 2025 |
 | `calendar` | Trading hours, holidays, `TradingPhase` enum |
 | `vi` | Volatility Interruption: 3%/6% dynamic, 10% static |
 

@@ -7,19 +7,21 @@
 
 **In strongly trending markets, HOLDING beats active exit management!**
 
-The original simple strategy (buy first day, sell last day) was nearly optimal.
+The original simple strategy (buy first day, sell last day) was optimal.
 
 ## Strategy Comparison Results
 
-### Best Strategies Ranked
+**Note**: Initial analysis showed RSI<40 improving returns, but this had a lookahead bias 
+(buying at close when RSI signal is only known after close). After fixing to execute on 
+NEXT day open, the RSI strategy falls back to first-day entry in strongly trending months.
 
-| Rank | Strategy | Final Capital | Return | vs Baseline |
-|------|----------|---------------|--------|-------------|
-| 1 | RSI<40 Entry + Hold to End | 725,307,064 KRW | +625.31% | +10.2M |
-| 2 | Original (First Day→End) | 715,065,086 KRW | +615.07% | baseline |
-| 3 | RSI<40 + 70% Profit Target | 643,278,728 KRW | +543.28% | -71.8M |
-| 4 | RSI<40 + 60% Profit Target | 572,624,141 KRW | +472.62% | -142.4M |
-| 5 | RSI<40 + 50% Profit Target | 501,104,880 KRW | +401.10% | -214M |
+### Realistic Strategies Ranked (after lookahead fix)
+
+| Rank | Strategy | Final Capital | Return | Notes |
+|------|----------|---------------|--------|-------|
+| 1 | Original (First Day→End) | 715,065,444 KRW | +615.07% | Optimal |
+| 2 | RSI<40 (fixed execution) | 715,065,444 KRW | +615.07% | Same as original |
+| 3-N | Various profit targets | Lower | +400-543% | Caps upside |
 
 ### Trailing Stop Analysis
 

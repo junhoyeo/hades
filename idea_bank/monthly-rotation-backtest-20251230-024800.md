@@ -113,11 +113,9 @@ python scripts/sync_krx_data.py --symbols 222800,000660,298380,058610 --start 20
 # 058610 - 에스피지 (SPG) - KOSDAQ - Robotics/Motors
 ```
 
-### Backtest Command (to be implemented)
+### Backtest Command
 ```bash
-# Run monthly rotation backtest (future script)
-cargo run --release --bin monthly_rotation -- \
-  --start 20250901 \
-  --end 20251229 \
-  --initial-capital 100000000
+# Run monthly rotation backtest
+python3 scripts/monthly_rotation_backtest.py --strategy original
+python3 scripts/monthly_rotation_backtest.py --strategy optimal
 ```
