@@ -200,8 +200,8 @@ Data is saved to `data/ohlcv/{ticker}.parquet` with columns:
 |------|-------|-------|
 | Price Limits | ±30% | ±15% before 2015-06-15 |
 | Trading Days/Year | 252 | For annualization |
-| Transaction Tax (KOSPI) | 0.18% | Sell-side only (2025) |
-| Transaction Tax (KOSDAQ) | 0.18% | Sell-side only (2025) |
+| Transaction Tax (KOSPI) | 0.15% | STT 0% + Rural 0.15%, Sell-side only (2025) |
+| Transaction Tax (KOSDAQ) | 0.15% | STT 0.15% + Rural 0%, Sell-side only (2025) |
 | VI Dynamic Threshold | 3% (KOSPI200) / 6% (others) | From session reference |
 | VI Static Threshold | 10% | From previous close |
 | VI Cooling Period | 2 minutes | Max 5 triggers/day |

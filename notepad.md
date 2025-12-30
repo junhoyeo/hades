@@ -1,5 +1,82 @@
 # Hades Project Notepad
 
+## 🎯 MISSION: KRX Portfolio Backtest Simulation
+
+**Initial Prompt (2025-12-30):**
+```
+1억 KRW 가지고 2025년 9월 1일부터 트레이딩 시작해서:
+- 9월: 심텍 (반도체 소부장/스몰캡)
+- 10월: SK하이닉스 (반도체 대장주)
+- 11월: 에이비엘바이오 (바이오)
+- 12월: 에스피지 (로봇주)
+
+수익률 계산 목표일: 2025/12/29
+
+목표:
+1. First evaluation backtest cycle 구현
+2. 수익률 최대화 시뮬레이션 (눌림목 매수, 인디케이터 기반 진입점 최적화)
+3. 아이디어들을 idea_bank/에 저장
+4. 개선사항 즉시 적용
+```
+
+**Stock Symbols (CONFIRMED):**
+- 222800: 심텍 (Simtech) - KOSDAQ - Semiconductor small cap
+- 000660: SK하이닉스 (SK Hynix) - KOSPI - Semiconductor leader
+- 298380: 에이비엘바이오 (ABL Bio) - KOSDAQ - Biotech
+- 058610: 에스피지 (SPG) - KOSDAQ - Robotics/Motors
+
+---
+
+## 🎯 FIRST EVALUATION RESULTS (2025-12-30)
+
+### Simple Monthly Rotation Strategy
+
+| Metric | Value |
+|--------|-------|
+| Initial Capital | 100,000,000 KRW |
+| Final Capital | 715,065,086 KRW |
+| **Total Return** | **+615.07%** |
+| Profit/Loss | +615,065,086 KRW |
+| Total Trades | 8 |
+
+### Monthly Breakdown
+
+| Month | Stock | Entry Price | Exit Price | Return | Cumulative |
+|-------|-------|-------------|------------|--------|------------|
+| September | 심텍 (222800) | 24,600 | 42,900 | +73.95% | +73.95% |
+| October | SK하이닉스 (000660) | 351,000 | 559,000 | +58.82% | +176.27% |
+| November | 에이비엘바이오 (298380) | 102,100 | 188,000 | +83.66% | +407.39% |
+| December | 에스피지 (058610) | 60,800 | 85,900 | +40.93% | **+615.07%** |
+
+### Transaction Costs Applied
+- Commission: 0.05% (both buy and sell)
+- Tax: 0.15% (sell only, 2025 rates)
+
+---
+
+## OPTIMIZATION RESULTS (2025-12-30)
+
+### Best Strategies Ranked
+
+| Rank | Strategy | Return | vs Baseline |
+|------|----------|--------|-------------|
+| 1 | RSI<40 Entry + Hold to End | **+625.31%** | +10.2M KRW |
+| 2 | Original (First Day→End) | +615.07% | baseline |
+| 3-5 | Various profit targets | +400-543% | -72M to -214M |
+
+### Key Insight
+**In strongly trending markets, HOLDING beats active management!**
+- Trailing stops hurt returns (exit too early)
+- Profit targets cap upside
+- Stock selection was the real alpha driver
+
+### Optimization Improvement
+- Original: 715,065,086 KRW (+615.07%)
+- Optimized: 725,307,064 KRW (+625.31%)
+- Extra Profit: **+10,241,978 KRW**
+
+---
+
 ## LEARNINGS
 
 [2025-12-30 00:15] - Initialize Cargo workspace with crates/ directory structure
