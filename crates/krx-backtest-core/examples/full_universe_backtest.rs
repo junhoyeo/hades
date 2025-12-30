@@ -1073,6 +1073,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         MarketFilter::All
     };
+    
+    let rotation_filter: Option<RotationPeriod> = if args.len() > 2 {
+        match args[2].to_uppercase().as_str() {
+            "WEEKLY" => Some(RotationPeriod::Weekly),
+            "MONTHLY" => Some(RotationPeriod::Monthly),
+            _ => None,
+        }
+    } else {
+        None
+    };
 
     let data_dir = get_data_dir();
     println!("Data directory: {}", data_dir.display());
@@ -1429,25 +1439,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("  DETAILED TRADE LOG FOR BEST STRATEGY");
     println!("{}", "=".repeat(100));
 
-    let best = sorted_results.first().unwrap();
-    let trade_logs = run_detailed_backtest(
-        best.filter_preset,
-        best.rotation,
-        best.selection,
-        best.entry,
-        &loaded_universe,
-        &all_data,
-    );
+    let filtered_results: Vec<&BacktestResult> = if let Some(rot) = rotation_filter {
+        sorted_results.iter().filter(|r| r.rotation == rot).collect()
+    } else {
+        sorted_results.iter().collect()
+    };
 
-    let strategy_name = format!(
-        "{} {} {} {}",
-        best.filter_preset.name(),
-        best.rotation.name(),
-        best.selection.name(),
-        best.entry.name()
-    );
-    
-    print_detailed_markdown(&trade_logs, &strategy_name, &stock_names);
+    if let Some(best) = filtered_results.first() {
+        let trade_logs = run_detailed_backtest(
+            best.filter_preset,
+            best.rotation,
+            best.selection,
+            best.entry,
+            &loaded_universe,
+            &all_data,
+        );
+
+        let strategy_name = format!(
+            "{} {} {} {}",
+            best.filter_preset.name(),
+            best.rotation.name(),
+            best.selection.name(),
+            best.entry.name()
+        );
+        
+        print_detailed_markdown(&trade_logs, &strategy_name, &stock_names);
+    }
 
     Ok(())
 }
