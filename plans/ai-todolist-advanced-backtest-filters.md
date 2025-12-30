@@ -36,10 +36,44 @@ This plan implements a sophisticated custom backtesting system with:
 - [ ] Add SQLite table `stock_metrics` for persistent caching
 - [ ] Create index on `market_cap_rank` and `avg_trading_value_20d`
 
+### SQLite Migration
+
+```sql
+-- stock_metrics table for caching calculated metrics
+CREATE TABLE IF NOT EXISTS stock_metrics (
+    symbol TEXT PRIMARY KEY,
+    market_cap INTEGER,                    -- 시가총액 (원)
+    shares_outstanding INTEGER,            -- 상장주식수
+    avg_trading_value_20d INTEGER,         -- 20일 평균거래대금 (원)
+    listing_date INTEGER,                  -- 상장일 (YYYYMMDD)
+    market_cap_rank INTEGER,               -- 시가총액 순위
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_stock_metrics_rank ON stock_metrics(market_cap_rank);
+CREATE INDEX IF NOT EXISTS idx_stock_metrics_trading_value ON stock_metrics(avg_trading_value_20d);
+```
+
+**File**: `crates/krx-server/src/db.rs` - add to `run_migrations()` function
+
 ### 1.2 Metrics Calculation Service
 
 **File**: `crates/krx-data/src/metrics.rs` (NEW)
 **Parallelizable**: YES (with 1.1)
+
+### Market Cap Data Source (DECISION MADE)
+
+**Primary Source**: pykrx library
+```python
+from pykrx import stock
+# Get market cap for all stocks on a date
+df = stock.get_market_cap_by_date(date, market="ALL")
+# Columns: 시가총액, 거래량, 거래대금, 상장주식수
+```
+
+**Storage**: `data/market_cap/YYYYMMDD.parquet`
+- Columns: symbol, market_cap, shares_outstanding
+- Sync daily via sync_krx_data.py
 
 - [ ] Implement `calculate_market_cap_rank()`:
   - Fetch latest prices from OHLCV data
@@ -126,10 +160,23 @@ This plan implements a sophisticated custom backtesting system with:
   }
   ```
 
-- [ ] Data source options:
-  - Option A: KRX 정보데이터시스템 API (if available)
-  - Option B: Parse from downloaded CSV files
-  - Option C: Scrape from naver finance / investing.com
+### Foreign Investor Data Source (DECISION MADE)
+
+**Primary Source**: pykrx library
+```python
+from pykrx import stock
+# Get net purchases by foreign investors
+df = stock.get_market_net_purchases_of_equities_by_ticker(
+    start_date, end_date, market="ALL", investor="외국인"
+)
+# Columns: 매도거래량, 매수거래량, 순매수거래량, 매도거래대금, 매수거래대금, 순매수거래대금
+```
+
+**Storage**: `data/foreign_flow/YYYYMM.parquet`
+- Columns: symbol, date, net_buy_volume, net_buy_value
+- Sync monthly via new script
+
+**Fallback**: If data unavailable for a stock, assign neutral score (50th percentile)
 
 - [ ] Implement `ForeignFlowLoader`:
   - `load_from_csv(path: &Path) -> Vec<ForeignFlowData>`
@@ -412,6 +459,26 @@ This plan implements a sophisticated custom backtesting system with:
 - [ ] Document selection methods and scoring
 - [ ] Document ensemble configuration
 - [ ] Add example configurations with expected results
+
+### Verification Commands
+
+```bash
+# Test market cap data sync
+python scripts/sync_krx_data.py --market-cap --date 20241231
+
+# Test foreign flow data sync  
+python scripts/sync_foreign_flow.py --month 202412
+
+# Test backend filtering API
+curl -X POST http://localhost:3001/api/backtest/run \
+  -H "Content-Type: application/json" \
+  -d '{"custom_filter": {"market_cap_top_n": 500, "min_avg_trading_value": 1000000000}}'
+
+# Run unit tests
+cargo test -p krx-backtest-core filter
+cargo test -p krx-backtest-core foreign
+cargo test -p krx-backtest-core ensemble
+```
 
 ---
 
