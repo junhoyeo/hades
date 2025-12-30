@@ -221,11 +221,23 @@ pub fn router() -> Router<AppState> {
         .route("/ws/backtest/:id", get(ws_handler))
 }
 
+/// Conversion factor: 1억원 = 100,000,000 KRW
+const HUNDRED_MILLION_KRW: i64 = 100_000_000;
+
 async fn run_backtest(
     State(state): State<AppState>,
     Json(mut req): Json<BacktestRequest>,
 ) -> Result<Json<BacktestJobResponse>, AppError> {
     let job_id = Uuid::new_v4().to_string();
+
+    // Convert min_avg_trading_value from 억원 (frontend unit) to KRW (internal unit)
+    // Frontend sends values like 10 (meaning 10억원/day = 1B KRW)
+    // Backend filters expect raw KRW values (e.g., 1_000_000_000)
+    if let Some(ref mut custom_filter) = req.custom_filter {
+        if let Some(value_in_eok) = custom_filter.min_avg_trading_value {
+            custom_filter.min_avg_trading_value = Some(value_in_eok * HUNDRED_MILLION_KRW);
+        }
+    }
 
     if let Some(ref mut selection_config) = req.selection_config {
         if !selection_config.is_valid() {
@@ -723,5 +735,35 @@ mod tests {
         let req: BacktestRequest = serde_json::from_str(json).unwrap();
         assert!(req.selection_config.is_none());
         assert_eq!(req.selection, "momentum");
+    }
+
+    #[test]
+    fn test_trading_value_unit_conversion_constant() {
+        assert_eq!(HUNDRED_MILLION_KRW, 100_000_000);
+        
+        let ten_eok = 10_i64;
+        let expected_krw = 1_000_000_000_i64;
+        assert_eq!(ten_eok * HUNDRED_MILLION_KRW, expected_krw);
+        
+        let fifty_eok = 50_i64;
+        let expected_krw_50 = 5_000_000_000_i64;
+        assert_eq!(fifty_eok * HUNDRED_MILLION_KRW, expected_krw_50);
+    }
+
+    #[test]
+    fn test_custom_filter_min_trading_value_in_eok_units() {
+        let mut filter = CustomFilterConfig {
+            market_cap_top_n: Some(500),
+            min_avg_trading_value: Some(10),
+            min_listing_months: Some(13),
+        };
+        
+        assert_eq!(filter.min_avg_trading_value, Some(10));
+        
+        if let Some(value_in_eok) = filter.min_avg_trading_value {
+            filter.min_avg_trading_value = Some(value_in_eok * HUNDRED_MILLION_KRW);
+        }
+        
+        assert_eq!(filter.min_avg_trading_value, Some(1_000_000_000));
     }
 }

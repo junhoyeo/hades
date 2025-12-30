@@ -4,7 +4,7 @@ use tokio::sync::RwLock;
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
-use krx_data::{ParquetDataProvider, DataProvider, Symbol, OHLCV, ForeignFlowParams};
+use krx_data::{ParquetDataProvider, DataProvider, Symbol, OHLCV, ForeignFlowParams, ForeignFlowLoader};
 use krx_backtest_core::strategy::{
     BacktestConfig, EntryMethod, FilterPreset, MarketFilter, 
     RotationPeriod, SelectionMethod, run_detailed_backtest,
@@ -386,8 +386,14 @@ impl BacktestService {
                     }
                 }
                 "foreign_flow" | "foreignflow" => {
-                    for symbol in candidates {
-                        scores.insert(symbol.clone(), 50.0);
+                    let flow_scores = self.calculate_foreign_flow_scores(
+                        candidates,
+                        selection_date,
+                        lookback_days,
+                        all_data,
+                    );
+                    for (symbol, score) in flow_scores {
+                        scores.insert(symbol, score);
                     }
                 }
                 "random" => {
@@ -548,6 +554,95 @@ impl BacktestService {
             method_names.join("+"),
             config.entry.name()
         )
+    }
+    
+    fn calculate_foreign_flow_scores(
+        &self,
+        candidates: &[String],
+        selection_date: i32,
+        lookback_days: usize,
+        all_data: &HashMap<String, Vec<OHLCV>>,
+    ) -> HashMap<String, f64> {
+        let mut scores = HashMap::new();
+        
+        let start_date = selection_date - (lookback_days as i32 * 2);
+        let mut loader = ForeignFlowLoader::new("./data/foreign_flow");
+        
+        if let Ok(flow_data) = loader.load_date_range(start_date, selection_date) {
+            if !flow_data.is_empty() {
+                let all_metrics = ForeignFlowLoader::calculate_all_flow_metrics(
+                    &flow_data,
+                    selection_date,
+                    lookback_days as u32,
+                );
+                
+                let candidate_metrics: Vec<(String, i64)> = candidates
+                    .iter()
+                    .filter_map(|symbol| {
+                        all_metrics.get(symbol).map(|m| (symbol.clone(), m.total_net_buy_value))
+                    })
+                    .collect();
+                
+                if !candidate_metrics.is_empty() {
+                    let min_val = candidate_metrics.iter().map(|(_, v)| *v).min().unwrap_or(0);
+                    let max_val = candidate_metrics.iter().map(|(_, v)| *v).max().unwrap_or(0);
+                    let range = (max_val - min_val) as f64;
+                    
+                    for (symbol, value) in candidate_metrics {
+                        let normalized = if range > 0.0 {
+                            ((value - min_val) as f64 / range) * 100.0
+                        } else {
+                            50.0
+                        };
+                        scores.insert(symbol, normalized);
+                    }
+                    
+                    tracing::debug!(
+                        "Foreign flow scoring: {} candidates scored from real data",
+                        scores.len()
+                    );
+                    return scores;
+                }
+            }
+        }
+        
+        tracing::warn!(
+            "Foreign flow data unavailable for date {}, using volume-momentum proxy",
+            selection_date
+        );
+        
+        let proxy_scores: Vec<(String, f64)> = candidates
+            .iter()
+            .filter_map(|symbol| {
+                let hist = get_historical_data(all_data, symbol, selection_date);
+                if hist.len() < lookback_days {
+                    return None;
+                }
+                
+                let volume_score = calculate_volume_breakout(&hist, lookback_days).unwrap_or(1.0);
+                let momentum_score = calculate_momentum(&hist, lookback_days).unwrap_or(0.0);
+                
+                let combined = volume_score * (1.0 + momentum_score.max(0.0));
+                Some((symbol.clone(), combined))
+            })
+            .collect();
+        
+        if !proxy_scores.is_empty() {
+            let min_val = proxy_scores.iter().map(|(_, v)| *v).fold(f64::INFINITY, f64::min);
+            let max_val = proxy_scores.iter().map(|(_, v)| *v).fold(f64::NEG_INFINITY, f64::max);
+            let range = max_val - min_val;
+            
+            for (symbol, value) in proxy_scores {
+                let normalized = if range > 0.0 {
+                    ((value - min_val) / range) * 100.0
+                } else {
+                    50.0
+                };
+                scores.insert(symbol, normalized);
+            }
+        }
+        
+        scores
     }
     
     fn calculate_metrics(&self, trades: &[krx_backtest_core::strategy::TradeLog]) -> (f64, f64, f64, f64, f64) {
