@@ -35,6 +35,8 @@ const INITIAL_CAPITAL: i64 = 100_000_000;
 const WEEKLY_LOOKBACK_DAYS: usize = 5;
 const MONTHLY_LOOKBACK_DAYS: usize = 20;
 
+const BASKET_SIZE: usize = 10;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MarketFilter {
     All,
@@ -596,6 +598,59 @@ fn select_stock_with_signal(
     }
 }
 
+fn select_top_k_stocks(
+    method: SelectionMethod,
+    universe: &[String],
+    selection_date: i32,
+    lookback_days: usize,
+    all_data: &HashMap<String, Vec<OHLCV>>,
+    k: usize,
+) -> Vec<(String, f64)> {
+    if universe.is_empty() || k == 0 {
+        return Vec::new();
+    }
+
+    match method {
+        SelectionMethod::Momentum => {
+            let mut scored: Vec<(String, f64)> = universe
+                .iter()
+                .filter_map(|symbol| {
+                    let hist = get_historical_data(all_data, symbol, selection_date);
+                    calculate_momentum(&hist, lookback_days).map(|m| (symbol.clone(), m))
+                })
+                .collect();
+            scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+            scored.truncate(k);
+            scored
+        }
+        SelectionMethod::VolumeBreakout => {
+            let mut scored: Vec<(String, f64)> = universe
+                .iter()
+                .filter_map(|symbol| {
+                    let hist = get_historical_data(all_data, symbol, selection_date);
+                    calculate_volume_breakout(&hist, lookback_days).map(|v| (symbol.clone(), v))
+                })
+                .collect();
+            scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+            scored.truncate(k);
+            scored
+        }
+        SelectionMethod::Random => {
+            let seed = selection_date as usize;
+            let mut indices: Vec<usize> = (0..universe.len()).collect();
+            for i in 0..k.min(universe.len()) {
+                let j = (seed + i * 7919) % (universe.len() - i) + i;
+                indices.swap(i, j);
+            }
+            indices
+                .into_iter()
+                .take(k)
+                .map(|i| (universe[i].clone(), 0.0))
+                .collect()
+        }
+    }
+}
+
 // =============================================================================
 // ENTRY LOGIC
 // =============================================================================
@@ -726,7 +781,6 @@ fn run_backtest(
         let selection_date = first_trading_day_in_range(&calendar, period.start_date, period.end_date);
         let end_date = last_trading_day_in_range(&calendar, period.start_date, period.end_date);
 
-        // Filter universe for this period
         let filtered = filter_universe(universe, &filter, selection_date, all_data);
         total_stocks_passed += filtered.len();
         period_count += 1;
@@ -735,13 +789,20 @@ fn run_backtest(
             continue;
         }
 
-        // Select stock
-        let selected = select_stock(selection, &filtered, selection_date, lookback_days, all_data);
+        let selected = select_top_k_stocks(selection, &filtered, selection_date, lookback_days, all_data, BASKET_SIZE);
+        let actual_k = selected.len();
+        
+        if actual_k == 0 {
+            continue;
+        }
 
-        if let Some(symbol) = selected {
-            // Get period bars
+        let capital_per_stock = portfolio / actual_k as i64;
+        let mut period_end_value = 0i64;
+        let mut period_trades = 0;
+
+        for (symbol, _signal) in &selected {
             let period_bars: Vec<OHLCV> = all_data
-                .get(&symbol)
+                .get(symbol)
                 .map(|bars| {
                     bars.iter()
                         .filter(|b| b.date >= selection_date && b.date <= end_date)
@@ -751,16 +812,22 @@ fn run_backtest(
                 .unwrap_or_default();
 
             if period_bars.is_empty() {
+                period_end_value += capital_per_stock;
                 continue;
             }
 
             let entry_idx = get_entry_day(entry, &period_bars);
 
-            if let Some((new_value, _return_pct)) = execute_trade(&period_bars, entry_idx, portfolio) {
-                portfolio = new_value;
-                num_trades += 1;
+            if let Some((new_value, _)) = execute_trade(&period_bars, entry_idx, capital_per_stock) {
+                period_end_value += new_value;
+                period_trades += 1;
+            } else {
+                period_end_value += capital_per_stock;
             }
         }
+
+        portfolio = period_end_value;
+        num_trades += period_trades;
     }
 
     let total_return = (portfolio as f64 / INITIAL_CAPITAL as f64 - 1.0) * 100.0;
@@ -813,11 +880,20 @@ fn run_detailed_backtest(
             continue;
         }
 
-        let selected = select_stock_with_signal(selection, &filtered, selection_date, lookback_days, all_data);
+        let selected = select_top_k_stocks(selection, &filtered, selection_date, lookback_days, all_data, BASKET_SIZE);
+        let actual_k = selected.len();
+        
+        if actual_k == 0 {
+            continue;
+        }
 
-        if let Some((symbol, signal_value)) = selected {
+        let capital_per_stock = portfolio / actual_k as i64;
+        let portfolio_before = portfolio;
+        let mut period_end_value = 0i64;
+
+        for (symbol, signal_value) in &selected {
             let period_bars: Vec<OHLCV> = all_data
-                .get(&symbol)
+                .get(symbol)
                 .map(|bars| {
                     bars.iter()
                         .filter(|b| b.date >= selection_date && b.date <= end_date)
@@ -827,14 +903,14 @@ fn run_detailed_backtest(
                 .unwrap_or_default();
 
             if period_bars.is_empty() {
+                period_end_value += capital_per_stock;
                 continue;
             }
 
             let entry_idx = get_entry_day(entry, &period_bars);
-            let portfolio_before = portfolio;
 
-            if let Some(exec) = execute_trade_detailed(&period_bars, entry_idx, portfolio) {
-                portfolio = exec.new_value;
+            if let Some(exec) = execute_trade_detailed(&period_bars, entry_idx, capital_per_stock) {
+                period_end_value += exec.new_value;
 
                 trade_logs.push(TradeLog {
                     period_label: period.label.clone(),
@@ -846,25 +922,31 @@ fn run_detailed_backtest(
                     exit_price: exec.exit_price,
                     shares: exec.shares,
                     return_pct: exec.return_pct,
-                    portfolio_before,
+                    portfolio_before: capital_per_stock,
                     portfolio_after: exec.new_value,
                     stocks_in_universe: stocks_count,
                 });
+            } else {
+                period_end_value += capital_per_stock;
             }
         }
+
+        portfolio = period_end_value;
     }
 
     trade_logs
 }
 
-fn format_price_korean(price: i64) -> String {
-    if price >= 100_000_000 {
-        format!("{:.1}억", price as f64 / 100_000_000.0)
-    } else if price >= 10_000 {
-        format!("{:.0}만", price as f64 / 10_000.0)
-    } else {
-        format!("{}", price)
+fn format_krw(price: i64) -> String {
+    let s = price.to_string();
+    let mut result = String::new();
+    for (i, c) in s.chars().rev().enumerate() {
+        if i > 0 && i % 3 == 0 {
+            result.push(',');
+        }
+        result.push(c);
     }
+    result.chars().rev().collect()
 }
 
 fn format_date(yyyymmdd: i32) -> String {
@@ -874,36 +956,44 @@ fn format_date(yyyymmdd: i32) -> String {
 }
 
 fn print_detailed_markdown(trade_logs: &[TradeLog], strategy_name: &str) {
-    println!("\n# {} - 주별 상세 거래 내역", strategy_name);
+    println!("\n# {} - 상세 거래 내역 ({}종목 동일비중)", strategy_name, BASKET_SIZE);
     println!();
-    println!("| 주차 | 종목코드 | 모멘텀(%) | 매수일 | 매수가 | 매도일 | 매도가 | 수량 | 수익률(%) | 자산 | 유니버스 |");
-    println!("|:----:|:--------:|----------:|:------:|-------:|:------:|-------:|-----:|----------:|-----:|--------:|");
+    println!("| 기간 | 종목코드 | 시그널(%) | 매수일 | 매수가 | 매도일 | 매도가 | 수량 | 수익률(%) | 배분자산 | 유니버스 |");
+    println!("|:----:|:--------:|----------:|:------:|-------:|:------:|-------:|-----:|----------:|---------:|--------:|");
     
     for log in trade_logs {
         println!(
-            "| {} | {} | {:>+.1}% | {} | {:>6} | {} | {:>6} | {:>5} | {:>+.2}% | {} | {} |",
+            "| {} | {} | {:>+.1}% | {} | {:>10} | {} | {:>10} | {:>6} | {:>+.2}% | {:>12} | {} |",
             log.period_label,
             log.symbol,
             log.momentum_or_volume_signal,
             format_date(log.entry_date),
-            format_price_korean(log.entry_price),
+            format_krw(log.entry_price),
             format_date(log.exit_date),
-            format_price_korean(log.exit_price),
+            format_krw(log.exit_price),
             log.shares,
             log.return_pct,
-            format_price_korean(log.portfolio_after),
+            format_krw(log.portfolio_before),
             log.stocks_in_universe
         );
     }
 
     println!();
     
-    if let (Some(first), Some(last)) = (trade_logs.first(), trade_logs.last()) {
-        let total_return = (last.portfolio_after as f64 / first.portfolio_before as f64 - 1.0) * 100.0;
+    if !trade_logs.is_empty() {
+        let initial_capital = INITIAL_CAPITAL;
+        let final_value: i64 = trade_logs
+            .iter()
+            .filter(|t| t.period_label == trade_logs.last().unwrap().period_label)
+            .map(|t| t.portfolio_after)
+            .sum();
+        
+        let total_return = (final_value as f64 / initial_capital as f64 - 1.0) * 100.0;
+        
         println!("## 요약");
         println!();
-        println!("- **시작 자산**: {}", format_price_korean(first.portfolio_before));
-        println!("- **최종 자산**: {}", format_price_korean(last.portfolio_after));
+        println!("- **시작 자산**: {} ({}종목 × {} 동일배분)", format_krw(initial_capital), BASKET_SIZE, format_krw(initial_capital / BASKET_SIZE as i64));
+        println!("- **최종 자산**: {}", format_krw(final_value));
         println!("- **총 수익률**: {:>+.2}%", total_return);
         println!("- **총 거래 횟수**: {}회", trade_logs.len());
         
@@ -928,6 +1018,10 @@ fn print_detailed_markdown(trade_logs: &[TradeLog], strategy_name: &str) {
         let worst = trade_logs.iter().min_by(|a, b| a.return_pct.partial_cmp(&b.return_pct).unwrap()).unwrap();
         println!("- **최고 수익**: {} ({}) {:>+.2}%", best.symbol, best.period_label, best.return_pct);
         println!("- **최대 손실**: {} ({}) {:>+.2}%", worst.symbol, worst.period_label, worst.return_pct);
+        
+        let unique_periods: std::collections::HashSet<&String> = trade_logs.iter().map(|t| &t.period_label).collect();
+        println!("- **거래 기간 수**: {}개", unique_periods.len());
+        println!("- **기간당 평균 종목수**: {:.1}개", trade_logs.len() as f64 / unique_periods.len() as f64);
     }
 }
 
