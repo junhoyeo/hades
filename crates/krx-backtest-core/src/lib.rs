@@ -5,6 +5,7 @@
 pub mod config;
 pub mod cross_sectional;
 pub mod execution;
+pub mod filter;
 pub mod metrics;
 pub mod portfolio;
 pub mod ranking;
@@ -31,7 +32,14 @@ pub use vectorized::{
 pub use strategy::{
     BacktestConfig, BacktestResult, EntryMethod, FilterPreset, MarketFilter, Period,
     RotationPeriod, SelectionMethod, StockFilter, TradeExecution, TradeLog,
-    run_backtest, run_detailed_backtest,
+    run_backtest, run_detailed_backtest, select_by_foreign_flow, select_by_foreign_flow_with_scores,
     BASKET_SIZE, COMMISSION_RATE, INITIAL_CAPITAL, MONTHLY_LOOKBACK_DAYS, TAX_RATE,
     WEEKLY_LOOKBACK_DAYS,
+    EnsembleConfig, WeightedMethod, ensemble_select, select_top_n,
+};
+
+pub use krx_data::{ForeignFlowMetric, ForeignFlowParams};
+
+pub use filter::{
+    apply_universe_filter, FilterableStock, MarketType, UniverseFilter, UniverseFilterPreset,
 };

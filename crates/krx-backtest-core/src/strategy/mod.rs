@@ -25,8 +25,11 @@
 //! println!("Total Return: {:.2}%", result.total_return);
 //! ```
 
+pub mod ensemble;
+pub use ensemble::{EnsembleConfig, WeightedMethod, ensemble_select, select_top_n};
+
 use chrono::{Datelike, NaiveDate, Weekday};
-use krx_data::OHLCV;
+use krx_data::{ForeignFlowParams, OHLCV};
 use krx_market::calendar::KrxCalendar;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -202,33 +205,39 @@ impl Default for RotationPeriod {
 // =============================================================================
 
 /// Stock selection method.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+///
+/// Note: `ForeignFlow` variant requires separate data (flow scores) and should use
+/// [`select_by_foreign_flow()`] function instead of generic selection functions.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum SelectionMethod {
     /// Select stocks with highest momentum (price change)
     Momentum,
     /// Select stocks with highest volume breakout ratio
     VolumeBreakout,
+    /// Select stocks based on foreign investor flow (외국인 수급)
+    ForeignFlow(ForeignFlowParams),
     /// Random selection (baseline)
     Random,
 }
 
 impl SelectionMethod {
-    /// Returns the name of this selection method.
     #[inline]
     pub fn name(&self) -> &'static str {
         match self {
             SelectionMethod::Momentum => "Momentum",
             SelectionMethod::VolumeBreakout => "VolumeBreak",
+            SelectionMethod::ForeignFlow(_) => "ForeignFlow",
             SelectionMethod::Random => "Random",
         }
     }
 
-    /// Returns all selection method variants.
     #[inline]
     pub fn all() -> Vec<SelectionMethod> {
         vec![
             SelectionMethod::Momentum,
             SelectionMethod::VolumeBreakout,
+            SelectionMethod::ForeignFlow(ForeignFlowParams::default()),
             SelectionMethod::Random,
         ]
     }
@@ -763,6 +772,8 @@ pub fn select_stock(
 }
 
 /// Select a single stock with its signal value.
+///
+/// Note: For `ForeignFlow` selection, use [`select_by_foreign_flow()`] instead.
 pub fn select_stock_with_signal(
     method: SelectionMethod,
     universe: &[String],
@@ -799,6 +810,10 @@ pub fn select_stock_with_signal(
             }
             best
         }
+        SelectionMethod::ForeignFlow(_) => {
+            // ForeignFlow requires pre-computed flow scores; use select_by_foreign_flow()
+            None
+        }
         SelectionMethod::Random => {
             let seed = selection_date as usize;
             let idx = seed % universe.len();
@@ -808,6 +823,8 @@ pub fn select_stock_with_signal(
 }
 
 /// Select top K stocks with their signal values.
+///
+/// Note: For `ForeignFlow` selection, use [`select_by_foreign_flow()`] instead.
 pub fn select_top_k_stocks(
     method: SelectionMethod,
     universe: &[String],
@@ -845,6 +862,10 @@ pub fn select_top_k_stocks(
             scored.truncate(k);
             scored
         }
+        SelectionMethod::ForeignFlow(_) => {
+            // ForeignFlow requires pre-computed flow scores; use select_by_foreign_flow()
+            Vec::new()
+        }
         SelectionMethod::Random => {
             let seed = selection_date as usize;
             let mut indices: Vec<usize> = (0..universe.len()).collect();
@@ -859,6 +880,42 @@ pub fn select_top_k_stocks(
                 .collect()
         }
     }
+}
+
+/// Select top N stocks by foreign investor flow (외국인 수급) scores.
+pub fn select_by_foreign_flow(
+    candidates: &[String],
+    flow_data: &HashMap<String, f64>,
+    params: &ForeignFlowParams,
+) -> Vec<String> {
+    let mut scored: Vec<_> = candidates
+        .iter()
+        .filter_map(|symbol| flow_data.get(symbol).map(|score| (symbol.clone(), *score)))
+        .collect();
+
+    scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+
+    scored
+        .into_iter()
+        .take(params.top_n as usize)
+        .map(|(symbol, _)| symbol)
+        .collect()
+}
+
+/// Select top N stocks by foreign flow, returning symbols with their scores.
+pub fn select_by_foreign_flow_with_scores(
+    candidates: &[String],
+    flow_data: &HashMap<String, f64>,
+    params: &ForeignFlowParams,
+) -> Vec<(String, f64)> {
+    let mut scored: Vec<_> = candidates
+        .iter()
+        .filter_map(|symbol| flow_data.get(symbol).map(|score| (symbol.clone(), *score)))
+        .collect();
+
+    scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+
+    scored.into_iter().take(params.top_n as usize).collect()
 }
 
 // =============================================================================
@@ -1009,7 +1066,7 @@ pub fn run_backtest(
         }
 
         let selected = select_top_k_stocks(
-            config.selection,
+            config.selection.clone(),
             &filtered,
             selection_date,
             lookback_days,
@@ -1066,7 +1123,7 @@ pub fn run_backtest(
     BacktestResult {
         filter_preset: config.filter_preset,
         rotation: config.rotation,
-        selection: config.selection,
+        selection: config.selection.clone(),
         entry: config.entry,
         total_return,
         final_value: portfolio,
@@ -1110,7 +1167,7 @@ pub fn run_detailed_backtest(
         }
 
         let selected = select_top_k_stocks(
-            config.selection,
+            config.selection.clone(),
             &filtered,
             selection_date,
             lookback_days,
@@ -1182,7 +1239,7 @@ pub fn run_detailed_backtest(
     let result = BacktestResult {
         filter_preset: config.filter_preset,
         rotation: config.rotation,
-        selection: config.selection,
+        selection: config.selection.clone(),
         entry: config.entry,
         total_return,
         final_value: portfolio,
@@ -1196,6 +1253,7 @@ pub fn run_detailed_backtest(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use krx_data::ForeignFlowMetric;
 
     #[test]
     fn test_filter_presets() {
@@ -1317,10 +1375,152 @@ mod tests {
 
         let selection = SelectionMethod::Momentum;
         let json = serde_json::to_string(&selection).unwrap();
-        assert_eq!(json, "\"Momentum\"");
+        assert!(json.contains("\"type\":\"momentum\""));
 
         let entry = EntryMethod::Day1;
         let json = serde_json::to_string(&entry).unwrap();
         assert_eq!(json, "\"Day1\"");
+    }
+
+    #[test]
+    fn test_selection_method_foreign_flow() {
+        let params = ForeignFlowParams::default();
+        let method = SelectionMethod::ForeignFlow(params.clone());
+        assert_eq!(method.name(), "ForeignFlow");
+
+        let json = serde_json::to_string(&method).unwrap();
+        assert!(json.contains("\"type\":\"foreign_flow\""));
+        assert!(json.contains("\"lookback_days\""));
+
+        let deserialized: SelectionMethod = serde_json::from_str(&json).unwrap();
+        assert_eq!(deserialized, method);
+    }
+
+    #[test]
+    fn test_selection_method_all_variants() {
+        let all = SelectionMethod::all();
+        assert_eq!(all.len(), 4);
+        assert!(all.iter().any(|m| matches!(m, SelectionMethod::Momentum)));
+        assert!(all.iter().any(|m| matches!(m, SelectionMethod::VolumeBreakout)));
+        assert!(all.iter().any(|m| matches!(m, SelectionMethod::ForeignFlow(_))));
+        assert!(all.iter().any(|m| matches!(m, SelectionMethod::Random)));
+    }
+
+    #[test]
+    fn test_select_by_foreign_flow_basic() {
+        let candidates = vec![
+            "005930".to_string(),
+            "000660".to_string(),
+            "035420".to_string(),
+            "051910".to_string(),
+        ];
+
+        let mut flow_data = HashMap::new();
+        flow_data.insert("005930".to_string(), 100.0);
+        flow_data.insert("000660".to_string(), 80.0);
+        flow_data.insert("035420".to_string(), 120.0);
+        flow_data.insert("051910".to_string(), 60.0);
+
+        let params = ForeignFlowParams {
+            lookback_days: 10,
+            metric: ForeignFlowMetric::NetBuyValue,
+            top_n: 2,
+        };
+
+        let selected = select_by_foreign_flow(&candidates, &flow_data, &params);
+
+        assert_eq!(selected.len(), 2);
+        assert_eq!(selected[0], "035420");
+        assert_eq!(selected[1], "005930");
+    }
+
+    #[test]
+    fn test_select_by_foreign_flow_with_scores() {
+        let candidates = vec!["A".to_string(), "B".to_string(), "C".to_string()];
+
+        let mut flow_data = HashMap::new();
+        flow_data.insert("A".to_string(), 50.0);
+        flow_data.insert("B".to_string(), 75.0);
+        flow_data.insert("C".to_string(), 25.0);
+
+        let params = ForeignFlowParams {
+            lookback_days: 5,
+            metric: ForeignFlowMetric::NetBuyVolume,
+            top_n: 2,
+        };
+
+        let selected = select_by_foreign_flow_with_scores(&candidates, &flow_data, &params);
+
+        assert_eq!(selected.len(), 2);
+        assert_eq!(selected[0].0, "B");
+        assert!((selected[0].1 - 75.0).abs() < 0.001);
+        assert_eq!(selected[1].0, "A");
+        assert!((selected[1].1 - 50.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn test_select_by_foreign_flow_empty_candidates() {
+        let candidates: Vec<String> = vec![];
+        let flow_data = HashMap::new();
+        let params = ForeignFlowParams::default();
+
+        let selected = select_by_foreign_flow(&candidates, &flow_data, &params);
+        assert!(selected.is_empty());
+    }
+
+    #[test]
+    fn test_select_by_foreign_flow_missing_data() {
+        let candidates = vec!["A".to_string(), "B".to_string(), "C".to_string()];
+
+        let mut flow_data = HashMap::new();
+        flow_data.insert("A".to_string(), 50.0);
+
+        let params = ForeignFlowParams {
+            lookback_days: 10,
+            metric: ForeignFlowMetric::NetBuyValue,
+            top_n: 5,
+        };
+
+        let selected = select_by_foreign_flow(&candidates, &flow_data, &params);
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0], "A");
+    }
+
+    #[test]
+    fn test_select_by_foreign_flow_top_n_exceeds_available() {
+        let candidates = vec!["A".to_string(), "B".to_string()];
+
+        let mut flow_data = HashMap::new();
+        flow_data.insert("A".to_string(), 50.0);
+        flow_data.insert("B".to_string(), 75.0);
+
+        let params = ForeignFlowParams {
+            lookback_days: 10,
+            metric: ForeignFlowMetric::NetBuyValue,
+            top_n: 10,
+        };
+
+        let selected = select_by_foreign_flow(&candidates, &flow_data, &params);
+        assert_eq!(selected.len(), 2);
+    }
+
+    #[test]
+    fn test_select_stock_with_signal_foreign_flow_returns_none() {
+        let method = SelectionMethod::ForeignFlow(ForeignFlowParams::default());
+        let universe = vec!["005930".to_string()];
+        let all_data = HashMap::new();
+
+        let result = select_stock_with_signal(method, &universe, 20250101, 20, &all_data);
+        assert!(result.is_none());
+    }
+
+    #[test]
+    fn test_select_top_k_stocks_foreign_flow_returns_empty() {
+        let method = SelectionMethod::ForeignFlow(ForeignFlowParams::default());
+        let universe = vec!["005930".to_string()];
+        let all_data = HashMap::new();
+
+        let result = select_top_k_stocks(method, &universe, 20250101, 20, &all_data, 5);
+        assert!(result.is_empty());
     }
 }
