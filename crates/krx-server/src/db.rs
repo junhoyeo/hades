@@ -178,6 +178,38 @@ pub async fn run_migrations(pool: &SqlitePool) -> AppResult<()> {
     .execute(pool)
     .await?;
 
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS stock_metrics (
+            symbol TEXT PRIMARY KEY,
+            market_cap INTEGER,
+            shares_outstanding INTEGER,
+            avg_trading_value_20d INTEGER,
+            listing_date INTEGER,
+            market_cap_rank INTEGER,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+        "#,
+    )
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        r#"
+        CREATE INDEX IF NOT EXISTS idx_stock_metrics_rank ON stock_metrics(market_cap_rank);
+        "#,
+    )
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        r#"
+        CREATE INDEX IF NOT EXISTS idx_stock_metrics_trading_value ON stock_metrics(avg_trading_value_20d);
+        "#,
+    )
+    .execute(pool)
+    .await?;
+
     add_column_if_not_exists(pool, "backtest_results", "final_value", "INTEGER").await;
     add_column_if_not_exists(pool, "trade_logs", "period_label", "TEXT").await;
     add_column_if_not_exists(pool, "trade_logs", "stock_name", "TEXT").await;
