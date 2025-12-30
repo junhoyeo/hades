@@ -2219,13 +2219,13 @@ pub mod trade_markers;
     - `.generate()` creates directory and outputs all enabled charts
     - 6 tests pass
 
-- [ ] **Task 13**: Add comprehensive integration tests
+- [x] **Task 13**: Add comprehensive integration tests
   - Size: L (Large)
   - Parallelizable: NO (depends on Task 12)
   - Files: tests/integration_tests.rs
   - Acceptance: End-to-end tests with real-ish data, all edge cases covered
 
-- [ ] **Task 14**: Create examples and update workspace docs
+- [x] **Task 14**: Create examples and update workspace docs
   - Size: M (Medium)
   - Parallelizable: NO (depends on Task 13)
   - Files: examples/basic_charts.rs, examples/full_report.rs, README update
