@@ -25,8 +25,18 @@
 //! println!("Total Return: {:.2}%", result.total_return);
 //! ```
 
+pub mod dual_momentum;
 pub mod ensemble;
+pub mod low_volatility;
+pub mod mean_reversion;
+
+pub use dual_momentum::{
+    calculate_momentum_return, filter_by_dual_momentum, filter_by_dual_momentum_with_returns,
+    passes_dual_momentum, DualMomentumFilter, DEFAULT_LOOKBACK_DAYS,
+};
 pub use ensemble::{EnsembleConfig, WeightedMethod, ensemble_select, select_top_n};
+pub use low_volatility::{score_low_volatility, DEFAULT_LOW_VOLATILITY_LOOKBACK};
+pub use mean_reversion::{score_mean_reversion, DEFAULT_MEAN_REVERSION_LOOKBACK};
 
 use chrono::{Datelike, NaiveDate, Weekday};
 use krx_data::{ForeignFlowParams, OHLCV};
@@ -206,8 +216,29 @@ impl Default for RotationPeriod {
 
 /// Stock selection method.
 ///
-/// Note: `ForeignFlow` variant requires separate data (flow scores) and should use
-/// [`select_by_foreign_flow()`] function instead of generic selection functions.
+/// # Important: ForeignFlow Limitation
+///
+/// **`ForeignFlow` requires external flow data and CANNOT be used with the generic
+/// selection functions [`select_stock_with_signal()`] or [`select_top_k_stocks()`].**
+///
+/// These functions will **panic** if called with `ForeignFlow` because they lack
+/// the required `flow_data: &HashMap<String, f64>` parameter.
+///
+/// For ForeignFlow selection, use one of these approaches:
+/// - **Dedicated functions**: [`select_by_foreign_flow()`] or [`select_by_foreign_flow_with_scores()`]
+/// - **Ensemble mode**: Use [`ensemble::ensemble_select()`] with pre-calculated foreign flow scores
+///
+/// # Example (correct usage)
+/// ```rust,ignore
+/// // Option 1: Use dedicated function with flow_data
+/// let selected = select_by_foreign_flow(&candidates, &flow_data, &params);
+///
+/// // Option 2: Use ensemble mode with pre-calculated scores
+/// let method_scores = HashMap::from([
+///     ("foreign_flow".to_string(), flow_scores),
+/// ]);
+/// let results = ensemble_select(&candidates, &method_scores, &config);
+/// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum SelectionMethod {
@@ -219,6 +250,16 @@ pub enum SelectionMethod {
     ForeignFlow(ForeignFlowParams),
     /// Random selection (baseline)
     Random,
+    /// Mean reversion strategy (평균회귀) - select oversold stocks
+    MeanReversion {
+        /// Lookback period in days for calculating mean
+        lookback: usize,
+    },
+    /// Low volatility strategy (저변동성) - select stocks with lowest volatility
+    LowVolatility {
+        /// Lookback period in days for calculating volatility
+        lookback: usize,
+    },
 }
 
 impl SelectionMethod {
@@ -229,6 +270,20 @@ impl SelectionMethod {
             SelectionMethod::VolumeBreakout => "VolumeBreak",
             SelectionMethod::ForeignFlow(_) => "ForeignFlow",
             SelectionMethod::Random => "Random",
+            SelectionMethod::MeanReversion { .. } => "MeanReversion",
+            SelectionMethod::LowVolatility { .. } => "LowVolatility",
+        }
+    }
+
+    #[inline]
+    pub fn korean_name(&self) -> &'static str {
+        match self {
+            SelectionMethod::Momentum => "모멘텀",
+            SelectionMethod::VolumeBreakout => "거래량 돌파",
+            SelectionMethod::ForeignFlow(_) => "외국인 수급",
+            SelectionMethod::Random => "랜덤",
+            SelectionMethod::MeanReversion { .. } => "평균회귀",
+            SelectionMethod::LowVolatility { .. } => "저변동성",
         }
     }
 
@@ -239,6 +294,8 @@ impl SelectionMethod {
             SelectionMethod::VolumeBreakout,
             SelectionMethod::ForeignFlow(ForeignFlowParams::default()),
             SelectionMethod::Random,
+            SelectionMethod::MeanReversion { lookback: DEFAULT_MEAN_REVERSION_LOOKBACK },
+            SelectionMethod::LowVolatility { lookback: DEFAULT_LOW_VOLATILITY_LOOKBACK },
         ]
     }
 }
@@ -785,7 +842,11 @@ pub fn select_stock(
 
 /// Select a single stock with its signal value.
 ///
-/// Note: For `ForeignFlow` selection, use [`select_by_foreign_flow()`] instead.
+/// # Panics
+///
+/// Panics if called with [`SelectionMethod::ForeignFlow`]. ForeignFlow requires
+/// external flow data that this function cannot access. Use [`select_by_foreign_flow()`]
+/// or [`select_by_foreign_flow_with_scores()`] instead.
 pub fn select_stock_with_signal(
     method: SelectionMethod,
     universe: &[String],
@@ -823,20 +884,53 @@ pub fn select_stock_with_signal(
             best
         }
         SelectionMethod::ForeignFlow(_) => {
-            // ForeignFlow requires pre-computed flow scores; use select_by_foreign_flow()
-            None
+            panic!(
+                "ForeignFlow selection requires external flow data. \
+                Use select_by_foreign_flow() or select_by_foreign_flow_with_scores() instead, \
+                or use ensemble mode with pre-calculated scores."
+            );
         }
         SelectionMethod::Random => {
             let seed = selection_date as usize;
             let idx = seed % universe.len();
             Some((universe[idx].clone(), 0.0))
         }
+        SelectionMethod::MeanReversion { lookback } => {
+            let lb = if lookback > 0 { lookback } else { lookback_days };
+            let mut best: Option<(String, f64)> = None;
+            for symbol in universe {
+                let hist = get_historical_data(all_data, symbol, selection_date);
+                if let Some(score) = score_mean_reversion(&hist, lb) {
+                    if best.is_none() || score > best.as_ref().unwrap().1 {
+                        best = Some((symbol.clone(), score));
+                    }
+                }
+            }
+            best
+        }
+        SelectionMethod::LowVolatility { lookback } => {
+            let lb = if lookback > 0 { lookback } else { lookback_days };
+            let mut best: Option<(String, f64)> = None;
+            for symbol in universe {
+                let hist = get_historical_data(all_data, symbol, selection_date);
+                if let Some(score) = score_low_volatility(&hist, lb) {
+                    if best.is_none() || score > best.as_ref().unwrap().1 {
+                        best = Some((symbol.clone(), score));
+                    }
+                }
+            }
+            best
+        }
     }
 }
 
 /// Select top K stocks with their signal values.
 ///
-/// Note: For `ForeignFlow` selection, use [`select_by_foreign_flow()`] instead.
+/// # Panics
+///
+/// Panics if called with [`SelectionMethod::ForeignFlow`]. ForeignFlow requires
+/// external flow data that this function cannot access. Use [`select_by_foreign_flow()`]
+/// or [`select_by_foreign_flow_with_scores()`] instead.
 pub fn select_top_k_stocks(
     method: SelectionMethod,
     universe: &[String],
@@ -875,8 +969,11 @@ pub fn select_top_k_stocks(
             scored
         }
         SelectionMethod::ForeignFlow(_) => {
-            // ForeignFlow requires pre-computed flow scores; use select_by_foreign_flow()
-            Vec::new()
+            panic!(
+                "ForeignFlow selection requires external flow data. \
+                Use select_by_foreign_flow() or select_by_foreign_flow_with_scores() instead, \
+                or use ensemble mode with pre-calculated scores."
+            );
         }
         SelectionMethod::Random => {
             let seed = selection_date as usize;
@@ -890,6 +987,32 @@ pub fn select_top_k_stocks(
                 .take(k)
                 .map(|i| (universe[i].clone(), 0.0))
                 .collect()
+        }
+        SelectionMethod::MeanReversion { lookback } => {
+            let lb = if lookback > 0 { lookback } else { lookback_days };
+            let mut scored: Vec<(String, f64)> = universe
+                .iter()
+                .filter_map(|symbol| {
+                    let hist = get_historical_data(all_data, symbol, selection_date);
+                    score_mean_reversion(&hist, lb).map(|s| (symbol.clone(), s))
+                })
+                .collect();
+            scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+            scored.truncate(k);
+            scored
+        }
+        SelectionMethod::LowVolatility { lookback } => {
+            let lb = if lookback > 0 { lookback } else { lookback_days };
+            let mut scored: Vec<(String, f64)> = universe
+                .iter()
+                .filter_map(|symbol| {
+                    let hist = get_historical_data(all_data, symbol, selection_date);
+                    score_low_volatility(&hist, lb).map(|s| (symbol.clone(), s))
+                })
+                .collect();
+            scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+            scored.truncate(k);
+            scored
         }
     }
 }
@@ -1415,11 +1538,23 @@ mod tests {
     #[test]
     fn test_selection_method_all_variants() {
         let all = SelectionMethod::all();
-        assert_eq!(all.len(), 4);
+        assert_eq!(all.len(), 6);
         assert!(all.iter().any(|m| matches!(m, SelectionMethod::Momentum)));
         assert!(all.iter().any(|m| matches!(m, SelectionMethod::VolumeBreakout)));
         assert!(all.iter().any(|m| matches!(m, SelectionMethod::ForeignFlow(_))));
         assert!(all.iter().any(|m| matches!(m, SelectionMethod::Random)));
+        assert!(all.iter().any(|m| matches!(m, SelectionMethod::MeanReversion { .. })));
+        assert!(all.iter().any(|m| matches!(m, SelectionMethod::LowVolatility { .. })));
+    }
+
+    #[test]
+    fn test_selection_method_korean_names() {
+        assert_eq!(SelectionMethod::Momentum.korean_name(), "모멘텀");
+        assert_eq!(SelectionMethod::VolumeBreakout.korean_name(), "거래량 돌파");
+        assert_eq!(SelectionMethod::ForeignFlow(ForeignFlowParams::default()).korean_name(), "외국인 수급");
+        assert_eq!(SelectionMethod::Random.korean_name(), "랜덤");
+        assert_eq!(SelectionMethod::MeanReversion { lookback: 20 }.korean_name(), "평균회귀");
+        assert_eq!(SelectionMethod::LowVolatility { lookback: 20 }.korean_name(), "저변동성");
     }
 
     #[test]
@@ -1521,22 +1656,134 @@ mod tests {
     }
 
     #[test]
-    fn test_select_stock_with_signal_foreign_flow_returns_none() {
+    #[should_panic(expected = "ForeignFlow selection requires external flow data")]
+    fn test_select_stock_with_signal_foreign_flow_panics() {
         let method = SelectionMethod::ForeignFlow(ForeignFlowParams::default());
         let universe = vec!["005930".to_string()];
         let all_data = HashMap::new();
 
-        let result = select_stock_with_signal(method, &universe, 20250101, 20, &all_data);
-        assert!(result.is_none());
+        let _ = select_stock_with_signal(method, &universe, 20250101, 20, &all_data);
     }
 
     #[test]
-    fn test_select_top_k_stocks_foreign_flow_returns_empty() {
+    #[should_panic(expected = "ForeignFlow selection requires external flow data")]
+    fn test_select_top_k_stocks_foreign_flow_panics() {
         let method = SelectionMethod::ForeignFlow(ForeignFlowParams::default());
         let universe = vec!["005930".to_string()];
         let all_data = HashMap::new();
 
-        let result = select_top_k_stocks(method, &universe, 20250101, 20, &all_data, 5);
+        let _ = select_top_k_stocks(method, &universe, 20250101, 20, &all_data, 5);
+    }
+
+    #[test]
+    fn test_selection_method_low_volatility_name() {
+        let method = SelectionMethod::LowVolatility { lookback: 20 };
+        assert_eq!(method.name(), "LowVolatility");
+    }
+
+    #[test]
+    fn test_low_volatility_serialization() {
+        let method = SelectionMethod::LowVolatility { lookback: 20 };
+        let json = serde_json::to_string(&method).unwrap();
+        assert!(json.contains("\"type\":\"low_volatility\""));
+
+        let deserialized: SelectionMethod = serde_json::from_str(&json).unwrap();
+        assert_eq!(deserialized, method);
+    }
+
+    #[test]
+    fn test_select_stock_with_signal_low_volatility() {
+        let mut all_data = HashMap::new();
+
+        let stable_bars: Vec<OHLCV> = (0..25)
+            .map(|i| OHLCV::new(20250101 + i, 1000, 1010, 990, 1000 + (i % 3) as i64, 1000))
+            .collect();
+        all_data.insert("STABLE".to_string(), stable_bars);
+
+        let volatile_bars: Vec<OHLCV> = (0..25)
+            .map(|i| {
+                let swing = if i % 2 == 0 { 100 } else { -100 };
+                OHLCV::new(20250101 + i, 1000, 1150, 850, (1000 + swing) as i64, 1000)
+            })
+            .collect();
+        all_data.insert("VOLATILE".to_string(), volatile_bars);
+
+        let universe = vec!["STABLE".to_string(), "VOLATILE".to_string()];
+
+        let result = select_stock_with_signal(
+            SelectionMethod::LowVolatility { lookback: 20 },
+            &universe,
+            20250130,
+            20,
+            &all_data,
+        );
+
+        assert!(result.is_some());
+        let (symbol, _score) = result.unwrap();
+        assert_eq!(symbol, "STABLE");
+    }
+
+    #[test]
+    fn test_select_top_k_stocks_low_volatility() {
+        let mut all_data = HashMap::new();
+
+        let stable_bars: Vec<OHLCV> = (0..25)
+            .map(|i| OHLCV::new(20250101 + i, 1000, 1010, 990, 1000 + (i % 2) as i64, 1000))
+            .collect();
+        all_data.insert("A".to_string(), stable_bars);
+
+        let medium_bars: Vec<OHLCV> = (0..25)
+            .map(|i| {
+                let swing = if i % 2 == 0 { 30 } else { -30 };
+                OHLCV::new(20250101 + i, 1000, 1050, 950, (1000 + swing) as i64, 1000)
+            })
+            .collect();
+        all_data.insert("B".to_string(), medium_bars);
+
+        let volatile_bars: Vec<OHLCV> = (0..25)
+            .map(|i| {
+                let swing = if i % 2 == 0 { 100 } else { -100 };
+                OHLCV::new(20250101 + i, 1000, 1150, 850, (1000 + swing) as i64, 1000)
+            })
+            .collect();
+        all_data.insert("C".to_string(), volatile_bars);
+
+        let universe = vec!["A".to_string(), "B".to_string(), "C".to_string()];
+
+        let result = select_top_k_stocks(
+            SelectionMethod::LowVolatility { lookback: 20 },
+            &universe,
+            20250130,
+            20,
+            &all_data,
+            2,
+        );
+
+        assert_eq!(result.len(), 2);
+        assert_eq!(result[0].0, "A");
+        assert_eq!(result[1].0, "B");
+    }
+
+    #[test]
+    fn test_select_top_k_stocks_low_volatility_insufficient_data() {
+        let mut all_data = HashMap::new();
+
+        let short_bars: Vec<OHLCV> = (0..5)
+            .map(|i| OHLCV::new(20250101 + i, 1000, 1010, 990, 1000, 1000))
+            .collect();
+        all_data.insert("SHORT".to_string(), short_bars);
+
+        let universe = vec!["SHORT".to_string()];
+
+        let result = select_top_k_stocks(
+            SelectionMethod::LowVolatility { lookback: 20 },
+            &universe,
+            20250130,
+            20,
+            &all_data,
+            1,
+        );
+
         assert!(result.is_empty());
     }
 }

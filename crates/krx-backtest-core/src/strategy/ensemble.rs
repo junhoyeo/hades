@@ -137,12 +137,13 @@ fn calculate_combined_score(
     }
 }
 
-/// Get method name as string for lookup
 fn method_name(method: &SelectionMethod) -> String {
     match method {
         SelectionMethod::Momentum => "momentum".to_string(),
         SelectionMethod::VolumeBreakout => "volume_breakout".to_string(),
         SelectionMethod::ForeignFlow(_) => "foreign_flow".to_string(),
+        SelectionMethod::MeanReversion { .. } => "mean_reversion".to_string(),
+        SelectionMethod::LowVolatility { .. } => "low_volatility".to_string(),
         SelectionMethod::Random => "random".to_string(),
     }
 }
