@@ -13,6 +13,27 @@
 //!   - 매도 (Sell): Sell shares you own to close a position
 //! - **NOT supported**: 공매도 (short selling), 신용거래 (margin trading)
 //!
+//! # SPOT BUY ONLY Constraint (현물 매수 전용)
+//!
+//! **CRITICAL**: This portfolio implementation enforces SPOT BUY ONLY semantics:
+//!
+//! 1. **No negative holdings**: Position quantities (`qty`) must always be >= 0.
+//!    - `execute_entry()` only creates/adds to positions (never negative)
+//!    - `execute_exit()` only reduces positions (capped at current holding)
+//!    - `remove_shares()` is capped to prevent negative quantities
+//!
+//! 2. **No borrowed cash / margin**: Portfolio cash must be >= 0 for any trade.
+//!    - `execute_entry()` rejects orders that would exceed available cash
+//!    - No margin or leverage is supported
+//!
+//! 3. **Sell only what you own**: Cannot sell shares you don't hold.
+//!    - `execute_exit()` returns false for non-existent positions
+//!    - `remove_shares()` caps sell quantity to current holding
+//!
+//! These constraints are intentional design decisions to match Korean retail
+//! spot trading rules. Any code changes that would allow negative holdings
+//! or cash overdraft would violate the fundamental contract of this module.
+//!
 //! # Example
 //!
 //! ```
@@ -2120,5 +2141,169 @@ mod tests {
         let expected = portfolio.total_value(&prices);
         portfolio.mark_to_market(&prices);
         assert_eq!(portfolio.portfolio_value, expected);
+    }
+
+    // ==================== SPOT BUY ONLY Constraint Tests ====================
+    //
+    // These tests verify the fundamental SPOT BUY ONLY (현물 매수 전용) constraint:
+    // 1. Position quantities (qty) must always be >= 0 (no short selling)
+    // 2. Cash must always be >= 0 for trades (no margin/borrowed cash)
+    // 3. Cannot sell more shares than currently held
+    //
+    // These are defensive tests to ensure the constraint cannot be accidentally
+    // violated by future code changes.
+
+    #[test]
+    fn test_portfolio_prevents_negative_holdings_via_execute_exit() {
+        // SPOT BUY ONLY: execute_exit cannot create negative holdings
+        let mut portfolio = KrwPortfolio::new(10_000_000);
+        portfolio.positions.insert(0, Position::with_entry(50, 100_000));
+        portfolio.cash = 5_000_000;
+
+        // Execute exit on the position
+        let success = portfolio.execute_exit(0, 100_000, 0, 0.0);
+        assert!(success);
+
+        // Position qty should be 0, NOT negative
+        let pos = portfolio.get_position(0).unwrap();
+        assert_eq!(pos.qty(), 0);
+        assert!(pos.qty() >= 0, "SPOT BUY ONLY: Position qty must be >= 0");
+    }
+
+    #[test]
+    fn test_portfolio_prevents_negative_holdings_via_remove_shares() {
+        // SPOT BUY ONLY: remove_shares caps sell qty to current holding
+        let pos = Position::with_entry(100, 50_000);
+
+        // Try to sell MORE than we hold (150 > 100)
+        let after_oversell = pos.remove_shares(150, 55_000);
+
+        // Should result in 0 shares, NOT -50 shares
+        assert_eq!(after_oversell.qty(), 0);
+        assert!(after_oversell.qty() >= 0, "SPOT BUY ONLY: Position qty must be >= 0 after oversell attempt");
+
+        // Realized P&L should only reflect the 100 shares we actually held
+        // (55,000 - 50,000) * 100 = 500,000
+        assert_eq!(after_oversell.realized_pnl(), 500_000);
+    }
+
+    #[test]
+    fn test_portfolio_prevents_negative_holdings_multiple_exits() {
+        // SPOT BUY ONLY: Multiple exits cannot drive qty negative
+        let mut portfolio = KrwPortfolio::new(10_000_000);
+        portfolio.positions.insert(0, Position::with_entry(100, 50_000));
+        portfolio.cash = 5_000_000;
+
+        // First exit succeeds
+        let success1 = portfolio.execute_exit(0, 55_000, 0, 0.0);
+        assert!(success1);
+        assert_eq!(portfolio.get_position(0).unwrap().qty(), 0);
+
+        // Second exit on empty position should fail (return false)
+        let success2 = portfolio.execute_exit(0, 55_000, 0, 0.0);
+        assert!(!success2, "SPOT BUY ONLY: Cannot exit a position with 0 qty");
+
+        // Qty is still 0, not negative
+        assert_eq!(portfolio.get_position(0).unwrap().qty(), 0);
+    }
+
+    #[test]
+    fn test_portfolio_prevents_borrowed_cash_insufficient_funds() {
+        // SPOT BUY ONLY: execute_entry rejects orders exceeding available cash
+        let mut portfolio = KrwPortfolio::new(1_000_000); // Only 1M KRW
+
+        // Try to buy shares costing 5M KRW (way more than we have)
+        let success = portfolio.execute_entry(0, 50_000, 100, 0, 0.0);
+
+        // Order should be REJECTED (not create negative cash)
+        assert!(!success, "SPOT BUY ONLY: Should reject order exceeding cash");
+
+        // Cash should remain unchanged at 1M (NOT go negative)
+        assert_eq!(portfolio.cash, 1_000_000);
+        assert!(portfolio.cash >= 0, "SPOT BUY ONLY: Cash must be >= 0");
+
+        // No position should be created
+        assert!(portfolio.get_position(0).is_none());
+    }
+
+    #[test]
+    fn test_portfolio_prevents_borrowed_cash_exact_boundary() {
+        // SPOT BUY ONLY: Order that costs exactly 1 KRW more than available is rejected
+        let mut portfolio = KrwPortfolio::new(5_000_000);
+
+        // Try to buy 100 shares at 50,001 KRW = 5,000,100 KRW (100 KRW over budget)
+        let success = portfolio.execute_entry(0, 50_001, 100, 0, 0.0);
+
+        // Should be rejected
+        assert!(!success, "SPOT BUY ONLY: Should reject order exceeding cash by even 1 KRW");
+        assert_eq!(portfolio.cash, 5_000_000);
+    }
+
+    #[test]
+    fn test_portfolio_prevents_borrowed_cash_with_commission() {
+        // SPOT BUY ONLY: Commission is included in affordability check
+        let mut portfolio = KrwPortfolio::new(5_000_000);
+
+        // 100 shares at 49,000 = 4,900,000 KRW
+        // Commission = 100,001 KRW
+        // Total = 5,000,001 KRW (1 KRW over budget)
+        let success = portfolio.execute_entry(0, 49_000, 100, 100_001, 0.0);
+
+        assert!(!success, "SPOT BUY ONLY: Commission must be included in cash check");
+        assert_eq!(portfolio.cash, 5_000_000);
+    }
+
+    #[test]
+    fn test_portfolio_cash_never_negative_after_successful_entry() {
+        // SPOT BUY ONLY: After successful entry, cash remains >= 0
+        let mut portfolio = KrwPortfolio::new(10_000_000);
+
+        // Buy shares for exactly 5M KRW
+        let success = portfolio.execute_entry(0, 50_000, 100, 0, 0.0);
+        assert!(success);
+
+        assert!(portfolio.cash >= 0, "SPOT BUY ONLY: Cash must be >= 0 after entry");
+        assert_eq!(portfolio.cash, 5_000_000);
+    }
+
+    #[test]
+    fn test_all_positions_have_non_negative_qty() {
+        // SPOT BUY ONLY: All positions in portfolio must have qty >= 0
+        let mut portfolio = KrwPortfolio::new(100_000_000);
+
+        // Create multiple positions
+        portfolio.execute_entry(0, 50_000, 100, 0, 0.0);
+        portfolio.execute_entry(1, 30_000, 200, 0, 0.0);
+        portfolio.execute_entry(2, 70_000, 50, 0, 0.0);
+
+        // Partially exit some
+        portfolio.execute_exit(0, 55_000, 0, 0.0);
+        portfolio.execute_exit(1, 35_000, 0, 0.0);
+
+        // Verify ALL positions have qty >= 0
+        for (asset_idx, pos) in portfolio.iter() {
+            assert!(
+                pos.qty() >= 0,
+                "SPOT BUY ONLY: Position {} has negative qty: {}",
+                asset_idx,
+                pos.qty()
+            );
+        }
+    }
+
+    #[test]
+    fn test_spot_buy_only_no_short_selling_via_direct_insert() {
+        // SPOT BUY ONLY: Even direct HashMap insert should not create short positions
+        // Note: This test documents that users should NOT manually insert negative positions
+        let mut portfolio = KrwPortfolio::new(10_000_000);
+
+        // Create a normal position
+        portfolio.positions.insert(0, Position::with_entry(100, 50_000));
+
+        // Execute exit should not result in negative
+        let pos = portfolio.get_position(0).unwrap();
+        let after_exit = pos.remove_shares(100, 55_000);
+        assert_eq!(after_exit.qty(), 0);
+        assert!(after_exit.qty() >= 0, "SPOT BUY ONLY: qty must be >= 0");
     }
 }

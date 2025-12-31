@@ -38,3 +38,7 @@ path = "examples/high_beta_rotation.rs"
 [[example]]
 name = "full_universe_backtest"
 path = "examples/full_universe_backtest.rs"
+
+[[example]]
+name = "multi_year_backtest"
+path = "examples/multi_year_backtest.rs"
