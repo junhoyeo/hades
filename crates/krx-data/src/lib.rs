@@ -8,6 +8,7 @@ pub mod corporate_actions;
 pub mod csv;
 pub mod error;
 pub mod foreign_flow;
+pub mod market_cap;
 pub mod market_slice;
 pub mod metrics;
 pub mod ohlcv;
@@ -22,6 +23,10 @@ pub use csv::CsvDataProvider;
 pub use error::DataError;
 pub use foreign_flow::{
     ForeignFlowData, ForeignFlowLoader, ForeignFlowMetric, ForeignFlowMetrics, ForeignFlowParams,
+};
+pub use market_cap::{
+    get_market_cap_rank, get_top_n_by_market_cap, list_available_dates, load_market_cap_for_date,
+    MarketCapRecord,
 };
 pub use market_slice::MarketSlice;
 pub use metrics::{

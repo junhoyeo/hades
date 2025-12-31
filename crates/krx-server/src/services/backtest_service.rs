@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use sqlx::SqlitePool;
@@ -10,7 +11,7 @@ use krx_backtest_core::strategy::{
     RotationPeriod, SelectionMethod, run_detailed_backtest,
     EnsembleConfig, WeightedMethod, ensemble_select, select_top_n,
     calculate_momentum, calculate_volume_breakout, get_historical_data,
-    filter_universe, StockFilter, generate_weekly_periods, generate_monthly_periods,
+    filter_universe_extended, StockFilter, generate_weekly_periods, generate_monthly_periods,
     first_trading_day_in_range, last_trading_day_in_range,
     get_entry_day, execute_trade_detailed, TradeLog, BacktestResult,
     score_mean_reversion, score_low_volatility,
@@ -537,6 +538,15 @@ impl BacktestService {
         if let Some(min_val) = config.min_avg_value_override {
             filter.min_avg_value = min_val;
         }
+        if let Some(ref custom) = req.custom_filter {
+            if let Some(top_n) = custom.market_cap_top_n {
+                filter.market_cap_top_n = Some(top_n as usize);
+            }
+            if let Some(min_months) = custom.min_listing_months {
+                filter.min_listing_months = Some(min_months);
+            }
+        }
+        let market_cap_dir = Path::new("./data/market_cap");
         let lookback_days = config.rotation.lookback_days();
         let ensemble_config = self.build_ensemble_config(ensemble_methods)?;
         
@@ -555,7 +565,7 @@ impl BacktestService {
             let selection_date = first_trading_day_in_range(&calendar, period.start_date, period.end_date);
             let end_date = last_trading_day_in_range(&calendar, period.start_date, period.end_date);
             
-            let filtered = filter_universe(universe, &filter, selection_date, all_data);
+            let filtered = filter_universe_extended(universe, &filter, selection_date, all_data, Some(market_cap_dir));
             let stocks_count = filtered.len();
             total_stocks_passed += stocks_count;
             period_count += 1;

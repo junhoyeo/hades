@@ -43,6 +43,7 @@ use krx_data::{ForeignFlowParams, OHLCV};
 use krx_market::calendar::KrxCalendar;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::path::Path;
 
 // =============================================================================
 // CONSTANTS
@@ -361,6 +362,12 @@ pub struct StockFilter {
     pub min_activity_ratio: f64,
     /// Lookback days for calculating metrics
     pub lookback_days: usize,
+    /// Filter to top N stocks by market cap at selection date (point-in-time, no lookahead bias)
+    /// If Some, only stocks in the top N by market cap will pass the filter
+    pub market_cap_top_n: Option<usize>,
+    /// Minimum listing age in months at selection date
+    /// Calculated from the first available OHLCV data date
+    pub min_listing_months: Option<u32>,
 }
 
 impl StockFilter {
@@ -369,11 +376,13 @@ impl StockFilter {
     pub fn conservative() -> Self {
         Self {
             preset: FilterPreset::Conservative,
-            min_avg_volume: 500_000,        // 500K shares minimum
-            min_avg_value: 5_000_000_000,   // 50억원 minimum
-            min_price: 10_000,              // 10,000원 minimum
-            min_activity_ratio: 0.90,       // 90% of days must have trading
+            min_avg_volume: 500_000,
+            min_avg_value: 5_000_000_000,
+            min_price: 10_000,
+            min_activity_ratio: 0.90,
             lookback_days: 20,
+            market_cap_top_n: None,
+            min_listing_months: None,
         }
     }
 
@@ -382,11 +391,13 @@ impl StockFilter {
     pub fn moderate() -> Self {
         Self {
             preset: FilterPreset::Moderate,
-            min_avg_volume: 100_000,        // 100K shares minimum
-            min_avg_value: 1_000_000_000,   // 10억원 minimum
-            min_price: 5_000,               // 5,000원 minimum
-            min_activity_ratio: 0.80,       // 80% of days must have trading
+            min_avg_volume: 100_000,
+            min_avg_value: 1_000_000_000,
+            min_price: 5_000,
+            min_activity_ratio: 0.80,
             lookback_days: 20,
+            market_cap_top_n: None,
+            min_listing_months: None,
         }
     }
 
@@ -395,11 +406,13 @@ impl StockFilter {
     pub fn aggressive() -> Self {
         Self {
             preset: FilterPreset::Aggressive,
-            min_avg_volume: 50_000,         // 50K shares minimum
-            min_avg_value: 500_000_000,     // 5억원 minimum
-            min_price: 1_000,               // 1,000원 minimum
-            min_activity_ratio: 0.70,       // 70% of days must have trading
+            min_avg_volume: 50_000,
+            min_avg_value: 500_000_000,
+            min_price: 1_000,
+            min_activity_ratio: 0.70,
             lookback_days: 20,
+            market_cap_top_n: None,
+            min_listing_months: None,
         }
     }
 
@@ -411,6 +424,20 @@ impl StockFilter {
             FilterPreset::Moderate => Self::moderate(),
             FilterPreset::Aggressive => Self::aggressive(),
         }
+    }
+
+    /// Builder method: set market cap top N filter.
+    #[inline]
+    pub fn with_market_cap_top_n(mut self, n: usize) -> Self {
+        self.market_cap_top_n = Some(n);
+        self
+    }
+
+    /// Builder method: set minimum listing months filter.
+    #[inline]
+    pub fn with_min_listing_months(mut self, months: u32) -> Self {
+        self.min_listing_months = Some(months);
+        self
     }
 }
 
@@ -768,6 +795,61 @@ pub fn filter_universe(
                 passed.push(symbol.clone());
             }
         }
+    }
+
+    passed
+}
+
+/// Calculate listing age in months from first OHLCV date to selection date.
+///
+/// Returns 0 if the stock was listed in the same month or after the selection date.
+#[inline]
+pub fn calculate_listing_months(first_date: i32, selection_date: i32) -> u32 {
+    let first_year = first_date / 10000;
+    let first_month = (first_date / 100) % 100;
+    let sel_year = selection_date / 10000;
+    let sel_month = (selection_date / 100) % 100;
+    let months = (sel_year - first_year) * 12 + (sel_month - first_month);
+    months.max(0) as u32
+}
+
+/// Filter universe with extended criteria including point-in-time market cap and listing age.
+///
+/// This function extends the basic `filter_universe()` by adding:
+/// - `market_cap_top_n`: Filter to only include stocks in the top N by market cap at selection_date
+/// - `min_listing_months`: Filter stocks that have been listed for at least N months
+///
+/// **IMPORTANT**: Uses point-in-time data to avoid lookahead bias.
+/// Market cap is loaded for the selection_date (or closest previous date).
+/// Listing age is calculated from the first available OHLCV data date.
+pub fn filter_universe_extended(
+    universe: &[String],
+    filter: &StockFilter,
+    selection_date: i32,
+    all_data: &HashMap<String, Vec<OHLCV>>,
+    market_cap_dir: Option<&Path>,
+) -> Vec<String> {
+    let mut passed = filter_universe(universe, filter, selection_date, all_data);
+
+    if let (Some(top_n), Some(dir)) = (filter.market_cap_top_n, market_cap_dir) {
+        let market_cap_data = krx_data::load_market_cap_for_date(dir, selection_date);
+        if !market_cap_data.is_empty() {
+            let top_symbols = krx_data::get_top_n_by_market_cap(&market_cap_data, top_n);
+            let top_set: std::collections::HashSet<_> = top_symbols.into_iter().collect();
+            passed.retain(|symbol| top_set.contains(symbol));
+        }
+    }
+
+    if let Some(min_months) = filter.min_listing_months {
+        passed.retain(|symbol| {
+            if let Some(bars) = all_data.get(symbol) {
+                if let Some(first_bar) = bars.first() {
+                    let listing_months = calculate_listing_months(first_bar.date, selection_date);
+                    return listing_months >= min_months;
+                }
+            }
+            false
+        });
     }
 
     passed
@@ -1785,5 +1867,131 @@ mod tests {
         );
 
         assert!(result.is_empty());
+    }
+
+    #[test]
+    fn test_calculate_listing_months_basic() {
+        assert_eq!(calculate_listing_months(20230101, 20250101), 24);
+        assert_eq!(calculate_listing_months(20240601, 20250101), 7);
+        assert_eq!(calculate_listing_months(20241201, 20250101), 1);
+    }
+
+    #[test]
+    fn test_calculate_listing_months_same_month() {
+        assert_eq!(calculate_listing_months(20250101, 20250115), 0);
+        assert_eq!(calculate_listing_months(20250101, 20250101), 0);
+    }
+
+    #[test]
+    fn test_calculate_listing_months_future_date() {
+        assert_eq!(calculate_listing_months(20250601, 20250101), 0);
+    }
+
+    #[test]
+    fn test_stock_filter_new_fields() {
+        let filter = StockFilter::conservative();
+        assert!(filter.market_cap_top_n.is_none());
+        assert!(filter.min_listing_months.is_none());
+
+        let filter = StockFilter::moderate()
+            .with_market_cap_top_n(500)
+            .with_min_listing_months(12);
+        assert_eq!(filter.market_cap_top_n, Some(500));
+        assert_eq!(filter.min_listing_months, Some(12));
+    }
+
+    #[test]
+    fn test_filter_universe_extended_min_listing_months() {
+        let mut all_data = HashMap::new();
+
+        let old_stock: Vec<OHLCV> = (0..30)
+            .map(|i| OHLCV::new(20230101 + i, 10000, 10100, 9900, 10000, 200_000))
+            .collect();
+        all_data.insert("OLD".to_string(), old_stock);
+
+        let new_stock: Vec<OHLCV> = (0..30)
+            .map(|i| OHLCV::new(20241201 + i, 10000, 10100, 9900, 10000, 200_000))
+            .collect();
+        all_data.insert("NEW".to_string(), new_stock);
+
+        let universe = vec!["OLD".to_string(), "NEW".to_string()];
+
+        let filter = StockFilter::aggressive().with_min_listing_months(12);
+
+        let result = filter_universe_extended(
+            &universe,
+            &filter,
+            20250201,
+            &all_data,
+            None,
+        );
+
+        assert_eq!(result.len(), 1);
+        assert!(result.contains(&"OLD".to_string()));
+        assert!(!result.contains(&"NEW".to_string()));
+    }
+
+    #[test]
+    fn test_filter_universe_extended_no_filters() {
+        let mut all_data = HashMap::new();
+
+        let bars: Vec<OHLCV> = (0..30)
+            .map(|i| OHLCV::new(20240101 + i, 10000, 10100, 9900, 10000, 200_000))
+            .collect();
+        all_data.insert("A".to_string(), bars.clone());
+        all_data.insert("B".to_string(), bars);
+
+        let universe = vec!["A".to_string(), "B".to_string()];
+
+        let filter = StockFilter::aggressive();
+
+        let result = filter_universe_extended(
+            &universe,
+            &filter,
+            20250101,
+            &all_data,
+            None,
+        );
+
+        assert_eq!(result.len(), 2);
+    }
+
+    #[test]
+    fn test_filter_universe_extended_combined_filters() {
+        let mut all_data = HashMap::new();
+
+        let old_high_vol: Vec<OHLCV> = (0..30)
+            .map(|i| OHLCV::new(20230101 + i, 10000, 10100, 9900, 10000, 500_000))
+            .collect();
+        all_data.insert("OLD_HIGH".to_string(), old_high_vol);
+
+        let new_high_vol: Vec<OHLCV> = (0..30)
+            .map(|i| OHLCV::new(20241201 + i, 10000, 10100, 9900, 10000, 500_000))
+            .collect();
+        all_data.insert("NEW_HIGH".to_string(), new_high_vol);
+
+        let old_low_vol: Vec<OHLCV> = (0..30)
+            .map(|i| OHLCV::new(20230101 + i, 10000, 10100, 9900, 10000, 1_000))
+            .collect();
+        all_data.insert("OLD_LOW".to_string(), old_low_vol);
+
+        let universe = vec![
+            "OLD_HIGH".to_string(),
+            "NEW_HIGH".to_string(),
+            "OLD_LOW".to_string(),
+        ];
+
+        let filter = StockFilter::aggressive().with_min_listing_months(12);
+
+        let result = filter_universe_extended(
+            &universe,
+            &filter,
+            20250201,
+            &all_data,
+            None,
+        );
+
+        assert!(result.contains(&"OLD_HIGH".to_string()));
+        assert!(!result.contains(&"NEW_HIGH".to_string()));
     }
 }
