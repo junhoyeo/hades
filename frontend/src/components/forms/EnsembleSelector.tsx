@@ -9,7 +9,7 @@ interface EnsembleSelectorProps {
   onChange: (config: SelectionConfig) => void;
 }
 
-type SelectionMethodType = 'momentum' | 'volume_breakout' | 'foreign_flow' | 'random';
+type SelectionMethodType = 'momentum' | 'volume_breakout' | 'foreign_flow' | 'random' | 'mean_reversion' | 'low_volatility';
 
 interface MethodInfo {
   key: SelectionMethodType;
@@ -22,6 +22,8 @@ const METHODS: MethodInfo[] = [
   { key: 'momentum', label: '모멘텀', description: '최근 수익률 기준', color: '#3b82f6' },
   { key: 'volume_breakout', label: '거래량 돌파', description: '거래량 급증 종목', color: '#10b981' },
   { key: 'foreign_flow', label: '외국인 수급', description: '외국인 순매수 기준', color: '#f59e0b' },
+  { key: 'mean_reversion', label: '평균회귀', description: '평균 회귀 전략', color: '#8b5cf6' },
+  { key: 'low_volatility', label: '저변동성', description: '변동성 낮은 종목', color: '#ec4899' },
 ];
 
 const DEFAULT_FOREIGN_PARAMS: ForeignFlowParams = {
@@ -44,6 +46,8 @@ export function EnsembleSelector({ value, onChange }: EnsembleSelectorProps) {
       volume_breakout: 0,
       foreign_flow: 0,
       random: 0,
+      mean_reversion: 0,
+      low_volatility: 0,
     };
     if (value.type === 'ensemble' && value.methods) {
       value.methods.forEach(m => {

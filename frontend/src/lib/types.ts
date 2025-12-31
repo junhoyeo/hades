@@ -13,11 +13,13 @@ export interface OhlcvBar {
   volume: number;
 }
 
+export type SelectionMethod = 'momentum' | 'volume_breakout' | 'foreign_flow' | 'random' | 'mean_reversion' | 'low_volatility';
+
 export interface StrategyResult {
   id: string;
   filter_preset: 'conservative' | 'moderate' | 'aggressive';
   rotation: 'weekly' | 'monthly';
-  selection: 'momentum' | 'volume_breakout' | 'foreign_flow' | 'random';
+  selection: SelectionMethod;
   entry: 'day1' | 'gap_down';
   market: 'kospi' | 'kosdaq' | 'all';
   total_return: number;
@@ -68,14 +70,14 @@ export interface ForeignFlowParams {
 }
 
 export interface EnsembleMethod {
-  method: 'momentum' | 'volume_breakout' | 'foreign_flow' | 'random';
+  method: SelectionMethod;
   weight: number;
   params?: ForeignFlowParams;
 }
 
 export interface SelectionConfig {
   type: 'single' | 'ensemble';
-  method?: 'momentum' | 'volume_breakout' | 'foreign_flow' | 'random';
+  method?: SelectionMethod;
   methods?: EnsembleMethod[];
 }
 
@@ -83,7 +85,7 @@ export interface BacktestConfig {
   market: 'all' | 'kospi' | 'kosdaq';
   filter_preset: 'conservative' | 'moderate' | 'aggressive';
   rotation: 'weekly' | 'monthly';
-  selection: 'momentum' | 'volume_breakout' | 'foreign_flow' | 'random';
+  selection: SelectionMethod;
   entry: 'day1' | 'gap_down';
   custom_filter?: CustomFilterConfig;
   selection_config?: SelectionConfig;

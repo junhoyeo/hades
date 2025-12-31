@@ -164,6 +164,7 @@ export function ConfigurationDisplay({
   const presetInfo = PRESET_LABELS[filterPreset];
   
   const isEnsemble = selectionConfig?.type === 'ensemble' && selectionConfig.methods;
+  const isEnsembleWithoutDetails = !isEnsemble && selection.toLowerCase() === 'ensemble';
   const singleMethod = selectionConfig?.type === 'single' 
     ? selectionConfig.method 
     : selection;
@@ -240,6 +241,17 @@ export function ConfigurationDisplay({
                       method={method}
                     />
                   ))}
+                </div>
+              </div>
+            ) : isEnsembleWithoutDetails ? (
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-800">
+                    앙상블
+                  </span>
+                  <span className="text-xs text-gray-500">
+                    (상세 정보 없음 - 이전 버전에서 생성됨)
+                  </span>
                 </div>
               </div>
             ) : (

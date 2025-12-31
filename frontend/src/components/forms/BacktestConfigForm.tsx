@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -11,12 +11,13 @@ import { ProgressBar } from '@/components/ui/ProgressBar';
 import { AdvancedFilterForm } from '@/components/forms/AdvancedFilterForm';
 import { EnsembleSelector } from '@/components/forms/EnsembleSelector';
 import { CustomFilterConfig, SelectionConfig, FILTER_PRESETS } from '@/lib/types';
+import { useConfigStorage } from '@/hooks/useConfigStorage';
 
 const configSchema = z.object({
   market: z.enum(['all', 'kospi', 'kosdaq']),
   filter_preset: z.enum(['conservative', 'moderate', 'aggressive']),
   rotation: z.enum(['weekly', 'monthly']),
-  selection: z.enum(['momentum', 'volume_breakout', 'foreign_flow', 'random']),
+  selection: z.enum(['momentum', 'volume_breakout', 'foreign_flow', 'random', 'mean_reversion', 'low_volatility']),
   entry: z.enum(['day1', 'gap_down']),
 });
 
@@ -42,6 +43,8 @@ const FIELD_OPTIONS = {
     { value: 'volume_breakout', label: '거래량 돌파 (Volume Breakout)' },
     { value: 'foreign_flow', label: '외국인 수급 (Foreign Flow)' },
     { value: 'random', label: '랜덤 (Random)' },
+    { value: 'mean_reversion', label: '평균회귀 (Mean Reversion)' },
+    { value: 'low_volatility', label: '저변동성 (Low Volatility)' },
   ],
   entry: [
     { value: 'day1', label: '첫날 시가 (Day 1)' },
@@ -57,13 +60,20 @@ export function BacktestConfigForm() {
     type: 'single',
     method: 'momentum',
   });
+  const [showSaveModal, setShowSaveModal] = useState(false);
+  const [configName, setConfigName] = useState('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  
   const mutation = useBacktestMutation();
   const { progress, isConnected } = useBacktestWebSocket(jobId);
+  const { savedConfigs, saveConfig, loadConfig, removeConfig, exportAsJson, importFromJson } = useConfigStorage();
   
   const {
     register,
     handleSubmit,
     formState: { errors },
+    reset,
+    getValues,
   } = useForm<ConfigFormData>({
     resolver: zodResolver(configSchema),
     defaultValues: {
@@ -89,6 +99,66 @@ export function BacktestConfigForm() {
       setSubmitError(error instanceof Error ? error.message : '백테스트 시작에 실패했습니다');
     }
   };
+
+  const handleLoadConfig = (name: string) => {
+    if (!name) return;
+    
+    const config = loadConfig(name);
+    if (config) {
+      reset({
+        market: config.market,
+        filter_preset: config.filter_preset,
+        rotation: config.rotation,
+        selection: config.selection,
+        entry: config.entry,
+      });
+      if (config.custom_filter) {
+        setCustomFilter(config.custom_filter);
+      }
+      if (config.selection_config) {
+        setSelectionConfig(config.selection_config);
+      }
+    }
+  };
+
+  const handleSaveConfig = () => {
+    if (!configName.trim()) {
+      alert('설정 이름을 입력해주세요.');
+      return;
+    }
+
+    const formData = getValues();
+    const config = {
+      ...formData,
+      custom_filter: customFilter,
+      selection_config: selectionConfig,
+    };
+
+    try {
+      saveConfig(configName, config);
+      setShowSaveModal(false);
+      setConfigName('');
+      alert('설정이 저장되었습니다.');
+    } catch (error) {
+      alert('설정 저장에 실패했습니다.');
+    }
+  };
+
+  const handleDeleteConfig = (name: string) => {
+    if (confirm(`"${name}" 설정을 삭제하시겠습니까?`)) {
+      removeConfig(name);
+    }
+  };
+
+  const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      await importFromJson(file);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
   
   const isRunning = progress?.status === 'running' || progress?.status === 'pending';
   const isCompleted = progress?.status === 'completed';
@@ -96,6 +166,105 @@ export function BacktestConfigForm() {
   return (
     <div className="max-w-2xl mx-auto p-6 bg-white rounded-lg shadow">
       <h2 className="text-2xl font-bold mb-6">커스텀 백테스트 설정</h2>
+
+      <div className="mb-6 p-4 bg-gray-50 rounded-lg border border-gray-200">
+        <h3 className="text-sm font-semibold mb-3 text-gray-700">저장된 설정</h3>
+        
+        <div className="flex flex-wrap gap-2 mb-3">
+          <select
+            onChange={(e) => handleLoadConfig(e.target.value)}
+            className="flex-1 min-w-[200px] p-2 border rounded text-sm"
+            defaultValue=""
+          >
+            <option value="">불러오기...</option>
+            {savedConfigs.map(config => (
+              <option key={config.name} value={config.name}>
+                {config.name} ({new Date(config.createdAt).toLocaleDateString()})
+              </option>
+            ))}
+          </select>
+          
+          <button
+            type="button"
+            onClick={() => setShowSaveModal(true)}
+            className="px-4 py-2 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 transition-colors"
+          >
+            설정 저장
+          </button>
+          
+          <button
+            type="button"
+            onClick={exportAsJson}
+            disabled={savedConfigs.length === 0}
+            className="px-4 py-2 bg-green-600 text-white text-sm rounded hover:bg-green-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
+          >
+            내보내기
+          </button>
+          
+          <label className="px-4 py-2 bg-purple-600 text-white text-sm rounded hover:bg-purple-700 cursor-pointer transition-colors">
+            가져오기
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json"
+              onChange={handleImport}
+              className="hidden"
+            />
+          </label>
+        </div>
+
+        {savedConfigs.length > 0 && (
+          <div className="mt-3 space-y-1">
+            {savedConfigs.map(config => (
+              <div key={config.name} className="flex items-center justify-between text-xs text-gray-600 bg-white p-2 rounded">
+                <span className="font-medium">{config.name}</span>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteConfig(config.name)}
+                  className="text-red-600 hover:text-red-800 font-medium"
+                >
+                  삭제
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {showSaveModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white p-6 rounded-lg shadow-xl max-w-md w-full mx-4">
+            <h3 className="text-lg font-bold mb-4">설정 저장</h3>
+            <input
+              type="text"
+              value={configName}
+              onChange={(e) => setConfigName(e.target.value)}
+              placeholder="설정 이름을 입력하세요"
+              className="w-full p-2 border rounded mb-4"
+              autoFocus
+            />
+            <div className="flex gap-2 justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSaveModal(false);
+                  setConfigName('');
+                }}
+                className="px-4 py-2 bg-gray-300 text-gray-700 rounded hover:bg-gray-400 transition-colors"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveConfig}
+                className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors"
+              >
+                저장
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
         <div>
