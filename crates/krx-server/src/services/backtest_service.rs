@@ -13,6 +13,8 @@ use krx_backtest_core::strategy::{
     filter_universe, StockFilter, generate_weekly_periods, generate_monthly_periods,
     first_trading_day_in_range, last_trading_day_in_range,
     get_entry_day, execute_trade_detailed, TradeLog, BacktestResult,
+    score_mean_reversion, score_low_volatility,
+    DEFAULT_MEAN_REVERSION_LOOKBACK, DEFAULT_LOW_VOLATILITY_LOOKBACK,
 };
 use krx_market::calendar::KrxCalendar;
 
@@ -68,7 +70,18 @@ impl BacktestService {
             .execute(&self.db)
             .await;
         
-        let config = self.build_config(&req);
+        let config = match self.build_config(&req) {
+            Ok(c) => c,
+            Err(e) => {
+                self.send_progress(&job_id, "failed", 0.0, &format!("Invalid configuration: {}", e));
+                let _ = sqlx::query("UPDATE backtest_jobs SET status = 'failed', error_message = ? WHERE id = ?")
+                    .bind(&e)
+                    .bind(&job_id)
+                    .execute(&self.db)
+                    .await;
+                return;
+            }
+        };
         let universe: Vec<String> = all_data.keys().cloned().collect();
         
         let is_ensemble = self.is_ensemble_mode(&req);
@@ -85,9 +98,33 @@ impl BacktestService {
         }
         
         let (result, trades) = if is_ensemble {
-            let methods = ensemble_methods.as_ref().unwrap();
+            let methods = match ensemble_methods.as_ref() {
+                Some(m) => m,
+                None => {
+                    let err_msg = "Internal error: ensemble mode enabled but no methods configured";
+                    tracing::error!("{}", err_msg);
+                    self.send_progress(&job_id, "failed", 0.0, err_msg);
+                    let _ = sqlx::query("UPDATE backtest_jobs SET status = 'failed', error_message = ? WHERE id = ?")
+                        .bind(err_msg)
+                        .bind(&job_id)
+                        .execute(&self.db)
+                        .await;
+                    return;
+                }
+            };
             tracing::info!("Running ensemble backtest with {} methods", methods.len());
-            self.run_ensemble_backtest(&req, &universe, &all_data, methods)
+            match self.run_ensemble_backtest(&req, &universe, &all_data, methods) {
+                Ok(r) => r,
+                Err(e) => {
+                    self.send_progress(&job_id, "failed", 0.0, &format!("Ensemble configuration error: {}", e));
+                    let _ = sqlx::query("UPDATE backtest_jobs SET status = 'failed', error_message = ? WHERE id = ?")
+                        .bind(&e)
+                        .bind(&job_id)
+                        .execute(&self.db)
+                        .await;
+                    return;
+                }
+            }
         } else {
             run_detailed_backtest(&config, &universe, &all_data)
         };
@@ -109,8 +146,8 @@ impl BacktestService {
             .await;
         
         let result_id = Uuid::new_v4().to_string();
-        let strategy_name = if is_ensemble {
-            self.get_ensemble_strategy_name(&config, ensemble_methods.as_ref().unwrap())
+        let strategy_name = if let Some(methods) = ensemble_methods.as_ref() {
+            self.get_ensemble_strategy_name(&config, methods)
         } else {
             format!(
                 "{}-{}-{}-{}-{}",
@@ -128,13 +165,20 @@ impl BacktestService {
             config.selection.name().to_string()
         };
         
+        let custom_filter_json = req.custom_filter.as_ref()
+            .map(|f| serde_json::to_string(f).ok())
+            .flatten();
+        let selection_config_json = req.selection_config.as_ref()
+            .map(|c| serde_json::to_string(c).ok())
+            .flatten();
+        
         let insert_result = sqlx::query(
             r#"INSERT INTO backtest_results (
                 id, job_id, strategy_name, filter_preset, rotation_period, 
                 selection_method, entry_method, market_filter, total_return, 
                 win_rate, avg_win, avg_loss, max_win, max_loss, num_trades,
-                sharpe_ratio, max_drawdown, final_value
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#
+                sharpe_ratio, max_drawdown, final_value, custom_filter, selection_config
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#
         )
         .bind(&result_id)
         .bind(&job_id)
@@ -154,6 +198,8 @@ impl BacktestService {
         .bind::<Option<f64>>(None)
         .bind::<Option<f64>>(None)
         .bind(result.final_value)
+        .bind(&custom_filter_json)
+        .bind(&selection_config_json)
         .execute(&self.db)
         .await;
         
@@ -250,7 +296,7 @@ impl BacktestService {
         Ok(all_data)
     }
     
-    fn build_config(&self, req: &BacktestRequest) -> BacktestConfig {
+    fn build_config(&self, req: &BacktestRequest) -> Result<BacktestConfig, String> {
         let filter_preset = match req.filter_preset.to_lowercase().as_str() {
             "conservative" => FilterPreset::Conservative,
             "aggressive" => FilterPreset::Aggressive,
@@ -262,7 +308,7 @@ impl BacktestService {
             _ => RotationPeriod::Monthly,
         };
         
-        let selection = self.resolve_selection_method(req);
+        let selection = self.resolve_selection_method(req)?;
         
         let entry = match req.entry.to_lowercase().as_str() {
             "gapdown" | "gap_down" => EntryMethod::GapDown,
@@ -283,30 +329,39 @@ impl BacktestService {
             }
         }
         
-        config
+        Ok(config)
     }
     
-    fn resolve_selection_method(&self, req: &BacktestRequest) -> SelectionMethod {
+    fn resolve_selection_method(&self, req: &BacktestRequest) -> Result<SelectionMethod, String> {
         if let Some(ref selection_config) = req.selection_config {
             match selection_config {
                 SelectionConfig::Single { method } => {
                     self.string_to_selection_method(method)
                 }
-                SelectionConfig::Ensemble { .. } => {
-                    SelectionMethod::Momentum
-                }
+                SelectionConfig::Ensemble { .. } => Ok(SelectionMethod::Momentum),
             }
         } else {
             self.string_to_selection_method(&req.selection)
         }
     }
     
-    fn string_to_selection_method(&self, method: &str) -> SelectionMethod {
+    fn string_to_selection_method(&self, method: &str) -> Result<SelectionMethod, String> {
         match method.to_lowercase().as_str() {
-            "volume_breakout" | "volumebreakout" | "volume" => SelectionMethod::VolumeBreakout,
-            "foreign_flow" | "foreignflow" => SelectionMethod::ForeignFlow(ForeignFlowParams::default()),
-            "random" => SelectionMethod::Random,
-            _ => SelectionMethod::Momentum,
+            "momentum" => Ok(SelectionMethod::Momentum),
+            "volume_breakout" | "volumebreakout" | "volume" => Ok(SelectionMethod::VolumeBreakout),
+            "foreign_flow" | "foreignflow" => Ok(SelectionMethod::ForeignFlow(ForeignFlowParams::default())),
+            "random" => Ok(SelectionMethod::Random),
+            "mean_reversion" | "meanreversion" => Ok(SelectionMethod::MeanReversion { 
+                lookback: DEFAULT_MEAN_REVERSION_LOOKBACK 
+            }),
+            "low_volatility" | "lowvolatility" => Ok(SelectionMethod::LowVolatility { 
+                lookback: DEFAULT_LOW_VOLATILITY_LOOKBACK 
+            }),
+            _ => Err(format!(
+                "Unknown selection method: '{}'. Valid methods are: momentum, volume_breakout (or volume, volumebreakout), \
+                foreign_flow (or foreignflow), random, mean_reversion (or meanreversion), low_volatility (or lowvolatility)",
+                method
+            )),
         }
     }
     
@@ -314,18 +369,16 @@ impl BacktestService {
         matches!(&req.selection_config, Some(SelectionConfig::Ensemble { .. }))
     }
     
-    fn build_ensemble_config(&self, methods: &[EnsembleMethodConfig]) -> EnsembleConfig {
-        let weighted_methods: Vec<WeightedMethod> = methods
-            .iter()
-            .map(|m| {
-                let selection_method = self.string_to_selection_method(&m.method);
-                WeightedMethod::new(selection_method, m.weight)
-            })
-            .collect();
+    fn build_ensemble_config(&self, methods: &[EnsembleMethodConfig]) -> Result<EnsembleConfig, String> {
+        let mut weighted_methods: Vec<WeightedMethod> = Vec::with_capacity(methods.len());
+        for m in methods {
+            let selection_method = self.string_to_selection_method(&m.method)?;
+            weighted_methods.push(WeightedMethod::new(selection_method, m.weight));
+        }
         
         let mut config = EnsembleConfig::new(weighted_methods);
         config.normalize();
-        config
+        Ok(config)
     }
     
     fn calculate_method_scores(
@@ -410,6 +463,56 @@ impl BacktestService {
                         scores.insert(symbol.clone(), pseudo_random);
                     }
                 }
+                "mean_reversion" | "meanreversion" => {
+                    let all_scores: Vec<(String, f64)> = candidates
+                        .iter()
+                        .filter_map(|symbol| {
+                            let hist = get_historical_data(all_data, symbol, selection_date);
+                            score_mean_reversion(&hist, DEFAULT_MEAN_REVERSION_LOOKBACK)
+                                .map(|score| (symbol.clone(), score))
+                        })
+                        .collect();
+                    
+                    if !all_scores.is_empty() {
+                        let min = all_scores.iter().map(|(_, s)| *s).fold(f64::INFINITY, f64::min);
+                        let max = all_scores.iter().map(|(_, s)| *s).fold(f64::NEG_INFINITY, f64::max);
+                        let range = max - min;
+                        
+                        for (symbol, raw_score) in all_scores {
+                            let normalized = if range > 0.0 {
+                                ((raw_score - min) / range) * 100.0
+                            } else {
+                                50.0
+                            };
+                            scores.insert(symbol, normalized);
+                        }
+                    }
+                }
+                "low_volatility" | "lowvolatility" => {
+                    let all_scores: Vec<(String, f64)> = candidates
+                        .iter()
+                        .filter_map(|symbol| {
+                            let hist = get_historical_data(all_data, symbol, selection_date);
+                            score_low_volatility(&hist, DEFAULT_LOW_VOLATILITY_LOOKBACK)
+                                .map(|score| (symbol.clone(), score))
+                        })
+                        .collect();
+                    
+                    if !all_scores.is_empty() {
+                        let min = all_scores.iter().map(|(_, s)| *s).fold(f64::INFINITY, f64::min);
+                        let max = all_scores.iter().map(|(_, s)| *s).fold(f64::NEG_INFINITY, f64::max);
+                        let range = max - min;
+                        
+                        for (symbol, raw_score) in all_scores {
+                            let normalized = if range > 0.0 {
+                                ((raw_score - min) / range) * 100.0
+                            } else {
+                                50.0
+                            };
+                            scores.insert(symbol, normalized);
+                        }
+                    }
+                }
                 _ => {}
             }
             
@@ -427,15 +530,15 @@ impl BacktestService {
         universe: &[String],
         all_data: &HashMap<String, Vec<OHLCV>>,
         ensemble_methods: &[EnsembleMethodConfig],
-    ) -> (BacktestResult, Vec<TradeLog>) {
+    ) -> Result<(BacktestResult, Vec<TradeLog>), String> {
         let calendar = KrxCalendar::load_2025();
-        let config = self.build_config(req);
+        let config = self.build_config(req)?;
         let mut filter = StockFilter::from_preset(config.filter_preset);
         if let Some(min_val) = config.min_avg_value_override {
             filter.min_avg_value = min_val;
         }
         let lookback_days = config.rotation.lookback_days();
-        let ensemble_config = self.build_ensemble_config(ensemble_methods);
+        let ensemble_config = self.build_ensemble_config(ensemble_methods)?;
         
         let periods = match config.rotation {
             RotationPeriod::Weekly => generate_weekly_periods(),
@@ -548,7 +651,7 @@ impl BacktestService {
             avg_stocks_passed,
         };
         
-        (result, trade_logs)
+        Ok((result, trade_logs))
     }
     
     fn get_ensemble_strategy_name(&self, config: &BacktestConfig, methods: &[EnsembleMethodConfig]) -> String {
@@ -764,5 +867,43 @@ mod tests {
                 .create_if_missing(true);
             SqlitePool::connect_with(options).await.unwrap()
         })
+    }
+    
+    #[test]
+    fn test_string_to_selection_method_valid() {
+        let service = create_test_service();
+        
+        assert!(service.string_to_selection_method("momentum").is_ok());
+        assert!(service.string_to_selection_method("MOMENTUM").is_ok());
+        assert!(service.string_to_selection_method("volume_breakout").is_ok());
+        assert!(service.string_to_selection_method("volumebreakout").is_ok());
+        assert!(service.string_to_selection_method("volume").is_ok());
+        assert!(service.string_to_selection_method("foreign_flow").is_ok());
+        assert!(service.string_to_selection_method("foreignflow").is_ok());
+        assert!(service.string_to_selection_method("random").is_ok());
+        assert!(service.string_to_selection_method("mean_reversion").is_ok());
+        assert!(service.string_to_selection_method("meanreversion").is_ok());
+        assert!(service.string_to_selection_method("low_volatility").is_ok());
+        assert!(service.string_to_selection_method("lowvolatility").is_ok());
+    }
+    
+    #[test]
+    fn test_string_to_selection_method_invalid() {
+        let service = create_test_service();
+        
+        let result = service.string_to_selection_method("typo_method");
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        assert!(err.contains("Unknown selection method"));
+        assert!(err.contains("typo_method"));
+        
+        let result = service.string_to_selection_method("momemtum");
+        assert!(result.is_err());
+        
+        let result = service.string_to_selection_method("invalid");
+        assert!(result.is_err());
+        
+        let result = service.string_to_selection_method("");
+        assert!(result.is_err());
     }
 }

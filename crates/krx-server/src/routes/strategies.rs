@@ -32,6 +32,55 @@ pub struct StrategyResult {
     pub best_trade: f64,
     #[sqlx(rename = "max_loss")]
     pub worst_trade: f64,
+    // Advanced configuration stored as JSON
+    #[sqlx(default)]
+    custom_filter_json: Option<String>,
+    #[sqlx(default)]
+    selection_config_json: Option<String>,
+}
+
+/// For JSON serialization - includes parsed config objects
+#[derive(Debug, Clone, Serialize)]
+pub struct StrategyResultResponse {
+    pub id: String,
+    pub filter_preset: String,
+    pub rotation: String,
+    pub selection: String,
+    pub entry: String,
+    pub market: String,
+    pub total_return: f64,
+    pub final_value: Option<i64>,
+    pub num_trades: i32,
+    pub win_rate: f64,
+    pub avg_win: f64,
+    pub avg_loss: f64,
+    pub best_trade: f64,
+    pub worst_trade: f64,
+    pub custom_filter: Option<serde_json::Value>,
+    pub selection_config: Option<serde_json::Value>,
+}
+
+impl From<StrategyResult> for StrategyResultResponse {
+    fn from(r: StrategyResult) -> Self {
+        Self {
+            id: r.id,
+            filter_preset: r.filter_preset,
+            rotation: r.rotation,
+            selection: r.selection,
+            entry: r.entry,
+            market: r.market,
+            total_return: r.total_return,
+            final_value: r.final_value,
+            num_trades: r.num_trades,
+            win_rate: r.win_rate,
+            avg_win: r.avg_win,
+            avg_loss: r.avg_loss,
+            best_trade: r.best_trade,
+            worst_trade: r.worst_trade,
+            custom_filter: r.custom_filter_json.and_then(|s| serde_json::from_str(&s).ok()),
+            selection_config: r.selection_config_json.and_then(|s| serde_json::from_str(&s).ok()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
@@ -67,7 +116,7 @@ pub struct StrategiesQuery {
 
 #[derive(Debug, Serialize)]
 pub struct StrategyDetail {
-    pub result: StrategyResult,
+    pub result: StrategyResultResponse,
     pub trades: Vec<TradeLog>,
 }
 
@@ -80,7 +129,7 @@ pub fn router() -> Router<AppState> {
 async fn list_strategies(
     State(state): State<AppState>,
     Query(query): Query<StrategiesQuery>,
-) -> Result<Json<Vec<StrategyResult>>, AppError> {
+) -> Result<Json<Vec<StrategyResultResponse>>, AppError> {
     let pool = &state.db;
     
     let valid_sort_fields = [
@@ -147,7 +196,9 @@ async fn list_strategies(
             avg_win,
             avg_loss,
             max_win,
-            max_loss
+            max_loss,
+            custom_filter AS custom_filter_json,
+            selection_config AS selection_config_json
         FROM backtest_results{}
         ORDER BY {} {}"#,
         where_clause, sort_col, sort_ord
@@ -158,12 +209,12 @@ async fn list_strategies(
         sqlx_query = sqlx_query.bind(param);
     }
     
-    let results = sqlx_query
+    let results: Vec<StrategyResult> = sqlx_query
         .fetch_all(pool)
         .await
         .map_err(|e| AppError::Internal(format!("Database error: {}", e)))?;
     
-    Ok(Json(results))
+    Ok(Json(results.into_iter().map(Into::into).collect()))
 }
 
 async fn get_strategy(
@@ -172,7 +223,6 @@ async fn get_strategy(
 ) -> Result<Json<StrategyDetail>, AppError> {
     let pool = &state.db;
     
-    // Search by both id and job_id since frontend uses job_id for navigation
     let result = sqlx::query_as::<_, StrategyResult>(
         r#"SELECT 
             id,
@@ -188,7 +238,9 @@ async fn get_strategy(
             avg_win,
             avg_loss,
             max_win,
-            max_loss
+            max_loss,
+            custom_filter AS custom_filter_json,
+            selection_config AS selection_config_json
         FROM backtest_results 
         WHERE id = ? OR job_id = ?"#
     )
@@ -220,7 +272,7 @@ async fn get_strategy(
     .await
     .map_err(|e| AppError::Internal(format!("Database error: {}", e)))?;
     
-    Ok(Json(StrategyDetail { result, trades }))
+    Ok(Json(StrategyDetail { result: result.into(), trades }))
 }
 
 #[cfg(test)]
@@ -244,6 +296,8 @@ mod tests {
             avg_loss: -0.04,
             best_trade: 0.35,
             worst_trade: -0.15,
+            custom_filter_json: None,
+            selection_config_json: None,
         };
         
         let json = serde_json::to_string(&result).unwrap();
@@ -308,6 +362,8 @@ mod tests {
             avg_loss: 0.0,
             best_trade: 0.12,
             worst_trade: 0.08,
+            custom_filter_json: None,
+            selection_config_json: None,
         };
         
         let trades = vec![
@@ -325,7 +381,7 @@ mod tests {
             },
         ];
         
-        let detail = StrategyDetail { result, trades };
+        let detail = StrategyDetail { result: result.into(), trades };
         let json = serde_json::to_string(&detail).unwrap();
         assert!(json.contains("test-123"));
         assert!(json.contains("trades"));

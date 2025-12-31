@@ -144,12 +144,26 @@ impl SelectionConfig {
         }
     }
 
-    /// Check if ensemble weights sum to approximately 1.0.
+    /// Check if selection config is valid.
     ///
-    /// Returns true for single selection or if ensemble weights sum to 1.0 (±1% tolerance).
+    /// For Single: validates method name against allowed list.
+    /// For Ensemble: validates method names and weights sum to 1.0 (±1% tolerance).
     pub fn is_valid(&self) -> bool {
+        // Valid method names (same list used by string_to_selection_method)
+        let valid_methods = [
+            "momentum",
+            "volume_breakout", "volumebreakout", "volume",
+            "foreign_flow", "foreignflow",
+            "random",
+            "mean_reversion", "meanreversion",
+            "low_volatility", "lowvolatility",
+        ];
+        
         match self {
-            SelectionConfig::Single { method } => !method.is_empty(),
+            SelectionConfig::Single { method } => {
+                // Validate method name against allowed list (case-insensitive)
+                valid_methods.contains(&method.to_lowercase().as_str())
+            }
             SelectionConfig::Ensemble { methods } => {
                 if methods.is_empty() {
                     return false;
@@ -158,8 +172,7 @@ impl SelectionConfig {
                 if methods.iter().any(|m| m.weight <= 0.0) {
                     return false;
                 }
-                // Check all method names are valid
-                let valid_methods = ["momentum", "volume_breakout", "foreign_flow", "random"];
+                // Validate all method names
                 if methods.iter().any(|m| !valid_methods.contains(&m.method.to_lowercase().as_str())) {
                     return false;
                 }
@@ -252,6 +265,22 @@ async fn run_backtest(
                     "Invalid selection_config: ensure methods are valid and weights are positive".to_string()
                 ));
             }
+        }
+        
+        if let SelectionConfig::Single { method } = selection_config {
+            let method_lower = method.to_lowercase();
+            if method_lower == "foreign_flow" || method_lower == "foreignflow" {
+                return Err(AppError::BadRequest(
+                    "foreign_flow selection is only available in ensemble mode. Use selection_config with type='ensemble' instead.".to_string()
+                ));
+            }
+        }
+    } else {
+        let selection_lower = req.selection.to_lowercase();
+        if selection_lower == "foreign_flow" || selection_lower == "foreignflow" {
+            return Err(AppError::BadRequest(
+                "foreign_flow selection is only available in ensemble mode. Use selection_config with type='ensemble' instead.".to_string()
+            ));
         }
     }
 
@@ -605,6 +634,29 @@ mod tests {
     }
 
     #[test]
+    fn test_selection_config_single_invalid_method_rejected() {
+        let invalid = SelectionConfig::Single {
+            method: "not_a_real_method".to_string(),
+        };
+        assert!(!invalid.is_valid());
+        
+        let typo = SelectionConfig::Single {
+            method: "momemtum".to_string(),
+        };
+        assert!(!typo.is_valid());
+        
+        let unknown = SelectionConfig::Single {
+            method: "unknown_strategy".to_string(),
+        };
+        assert!(!unknown.is_valid());
+        
+        let gibberish = SelectionConfig::Single {
+            method: "asdf1234".to_string(),
+        };
+        assert!(!gibberish.is_valid());
+    }
+
+    #[test]
     fn test_selection_config_is_valid_ensemble() {
         let valid = SelectionConfig::Ensemble {
             methods: vec![
@@ -770,5 +822,301 @@ mod tests {
         }
         
         assert_eq!(filter.min_avg_trading_value, Some(1_000_000_000));
+    }
+
+    #[test]
+    fn test_selection_config_is_valid_new_methods() {
+        // Test mean_reversion as single method
+        let mean_reversion_config = SelectionConfig::Single {
+            method: "mean_reversion".to_string(),
+        };
+        assert!(mean_reversion_config.is_valid());
+
+        // Test low_volatility as single method
+        let low_vol_config = SelectionConfig::Single {
+            method: "low_volatility".to_string(),
+        };
+        assert!(low_vol_config.is_valid());
+
+        // Test ensemble with new methods
+        let ensemble_with_new_methods = SelectionConfig::Ensemble {
+            methods: vec![
+                EnsembleMethodConfig::new("mean_reversion", 0.4),
+                EnsembleMethodConfig::new("low_volatility", 0.3),
+                EnsembleMethodConfig::new("momentum", 0.3),
+            ],
+        };
+        assert!(ensemble_with_new_methods.is_valid());
+    }
+
+    #[test]
+    fn test_backtest_request_with_mean_reversion() {
+        let json = r#"{
+            "market": "kospi",
+            "filter_preset": "moderate",
+            "rotation": "monthly",
+            "selection": "mean_reversion",
+            "entry": "day1"
+        }"#;
+        
+        let req: BacktestRequest = serde_json::from_str(json).unwrap();
+        assert_eq!(req.selection, "mean_reversion");
+    }
+
+    #[test]
+    fn test_backtest_request_with_low_volatility() {
+        let json = r#"{
+            "market": "kosdaq",
+            "filter_preset": "aggressive",
+            "rotation": "weekly",
+            "selection": "low_volatility",
+            "entry": "gapdown"
+        }"#;
+        
+        let req: BacktestRequest = serde_json::from_str(json).unwrap();
+        assert_eq!(req.selection, "low_volatility");
+    }
+
+    #[test]
+    fn test_backtest_request_with_selection_config_mean_reversion() {
+        let json = r#"{
+            "market": "all",
+            "filter_preset": "moderate",
+            "rotation": "monthly",
+            "selection": "momentum",
+            "entry": "day1",
+            "selection_config": {
+                "type": "single",
+                "method": "mean_reversion"
+            }
+        }"#;
+        
+        let req: BacktestRequest = serde_json::from_str(json).unwrap();
+        assert!(req.selection_config.is_some());
+        
+        let config = req.selection_config.unwrap();
+        match config {
+            SelectionConfig::Single { method } => assert_eq!(method, "mean_reversion"),
+            _ => panic!("Expected Single variant"),
+        }
+    }
+
+    #[test]
+    fn test_backtest_request_with_ensemble_new_methods() {
+        let json = r#"{
+            "market": "all",
+            "filter_preset": "moderate",
+            "rotation": "monthly",
+            "selection": "momentum",
+            "entry": "day1",
+            "selection_config": {
+                "type": "ensemble",
+                "methods": [
+                    {"method": "mean_reversion", "weight": 0.4},
+                    {"method": "low_volatility", "weight": 0.3},
+                    {"method": "momentum", "weight": 0.3}
+                ]
+            }
+        }"#;
+        
+        let req: BacktestRequest = serde_json::from_str(json).unwrap();
+        assert!(req.selection_config.is_some());
+        
+        let config = req.selection_config.unwrap();
+        assert!(config.is_valid());
+        assert!(config.is_ensemble());
+        assert_eq!(config.method_names(), vec!["mean_reversion", "low_volatility", "momentum"]);
+    }
+    
+    #[test]
+    fn test_selection_config_is_valid_with_aliases() {
+        let with_volume = SelectionConfig::Ensemble {
+            methods: vec![
+                EnsembleMethodConfig::new("volume", 0.5),
+                EnsembleMethodConfig::new("momentum", 0.5),
+            ],
+        };
+        assert!(with_volume.is_valid());
+        
+        let with_volumebreakout = SelectionConfig::Ensemble {
+            methods: vec![
+                EnsembleMethodConfig::new("volumebreakout", 0.5),
+                EnsembleMethodConfig::new("foreignflow", 0.5),
+            ],
+        };
+        assert!(with_volumebreakout.is_valid());
+        
+        let with_meanreversion = SelectionConfig::Ensemble {
+            methods: vec![
+                EnsembleMethodConfig::new("meanreversion", 0.5),
+                EnsembleMethodConfig::new("lowvolatility", 0.5),
+            ],
+        };
+        assert!(with_meanreversion.is_valid());
+    }
+    
+    #[test]
+    fn test_selection_config_invalid_method_rejects() {
+        let typo = SelectionConfig::Ensemble {
+            methods: vec![EnsembleMethodConfig::new("momemtum", 1.0)],
+        };
+        assert!(!typo.is_valid());
+        
+        let unknown = SelectionConfig::Ensemble {
+            methods: vec![EnsembleMethodConfig::new("unknown_method", 1.0)],
+        };
+        assert!(!unknown.is_valid());
+    }
+    
+    #[test]
+    fn test_foreign_flow_single_mode_detection() {
+        fn is_foreign_flow_single_mode(selection: &str, selection_config: &Option<SelectionConfig>) -> bool {
+            if let Some(config) = selection_config {
+                if let SelectionConfig::Single { method } = config {
+                    let method_lower = method.to_lowercase();
+                    return method_lower == "foreign_flow" || method_lower == "foreignflow";
+                }
+                false
+            } else {
+                let selection_lower = selection.to_lowercase();
+                selection_lower == "foreign_flow" || selection_lower == "foreignflow"
+            }
+        }
+        
+        assert!(is_foreign_flow_single_mode("foreign_flow", &None));
+        assert!(is_foreign_flow_single_mode("foreignflow", &None));
+        assert!(is_foreign_flow_single_mode("FOREIGN_FLOW", &None));
+        assert!(is_foreign_flow_single_mode("ForeignFlow", &None));
+        
+        assert!(!is_foreign_flow_single_mode("momentum", &None));
+        assert!(!is_foreign_flow_single_mode("volume_breakout", &None));
+        
+        let single_foreign = Some(SelectionConfig::Single {
+            method: "foreign_flow".to_string(),
+        });
+        assert!(is_foreign_flow_single_mode("momentum", &single_foreign));
+        
+        let single_momentum = Some(SelectionConfig::Single {
+            method: "momentum".to_string(),
+        });
+        assert!(!is_foreign_flow_single_mode("foreign_flow", &single_momentum));
+        
+        let ensemble_with_foreign = Some(SelectionConfig::Ensemble {
+            methods: vec![
+                EnsembleMethodConfig::new("momentum", 0.5),
+                EnsembleMethodConfig::new("foreign_flow", 0.5),
+            ],
+        });
+        assert!(!is_foreign_flow_single_mode("foreign_flow", &ensemble_with_foreign));
+    }
+    
+    #[test]
+    fn test_foreign_flow_allowed_in_ensemble() {
+        let ensemble = SelectionConfig::Ensemble {
+            methods: vec![
+                EnsembleMethodConfig::new("momentum", 0.5),
+                EnsembleMethodConfig::new("foreign_flow", 0.3),
+                EnsembleMethodConfig::new("volume_breakout", 0.2),
+            ],
+        };
+        assert!(ensemble.is_valid());
+        assert!(ensemble.is_ensemble());
+        assert!(ensemble.method_names().contains(&"foreign_flow"));
+    }
+    
+    fn validate_foreign_flow_not_in_single_mode(
+        selection: &str,
+        selection_config: &Option<SelectionConfig>,
+    ) -> Result<(), String> {
+        if let Some(config) = selection_config {
+            if let SelectionConfig::Single { method } = config {
+                let method_lower = method.to_lowercase();
+                if method_lower == "foreign_flow" || method_lower == "foreignflow" {
+                    return Err(
+                        "foreign_flow selection is only available in ensemble mode. Use selection_config with type='ensemble' instead.".to_string()
+                    );
+                }
+            }
+        } else {
+            let selection_lower = selection.to_lowercase();
+            if selection_lower == "foreign_flow" || selection_lower == "foreignflow" {
+                return Err(
+                    "foreign_flow selection is only available in ensemble mode. Use selection_config with type='ensemble' instead.".to_string()
+                );
+            }
+        }
+        Ok(())
+    }
+    
+    #[test]
+    fn test_foreign_flow_single_selection_config_rejected() {
+        let config = Some(SelectionConfig::Single {
+            method: "foreign_flow".to_string(),
+        });
+        
+        let result = validate_foreign_flow_not_in_single_mode("momentum", &config);
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        assert!(err.contains("foreign_flow selection is only available in ensemble mode"));
+        assert!(err.contains("type='ensemble'"));
+    }
+    
+    #[test]
+    fn test_foreign_flow_in_selection_field_rejected() {
+        let result = validate_foreign_flow_not_in_single_mode("foreign_flow", &None);
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        assert!(err.contains("foreign_flow selection is only available in ensemble mode"));
+        assert!(err.contains("type='ensemble'"));
+        
+        let result_no_underscore = validate_foreign_flow_not_in_single_mode("foreignflow", &None);
+        assert!(result_no_underscore.is_err());
+        
+        let result_uppercase = validate_foreign_flow_not_in_single_mode("FOREIGN_FLOW", &None);
+        assert!(result_uppercase.is_err());
+        
+        let result_mixed_case = validate_foreign_flow_not_in_single_mode("ForeignFlow", &None);
+        assert!(result_mixed_case.is_err());
+    }
+    
+    #[test]
+    fn test_foreign_flow_ensemble_mode_not_rejected() {
+        let ensemble_config = Some(SelectionConfig::Ensemble {
+            methods: vec![
+                EnsembleMethodConfig::new("momentum", 0.5),
+                EnsembleMethodConfig::new("foreign_flow", 0.5),
+            ],
+        });
+        
+        let result = validate_foreign_flow_not_in_single_mode("foreign_flow", &ensemble_config);
+        assert!(result.is_ok(), "Ensemble mode with foreign_flow should be allowed");
+    }
+    
+    #[test]
+    fn test_other_methods_single_mode_allowed() {
+        let single_momentum = Some(SelectionConfig::Single {
+            method: "momentum".to_string(),
+        });
+        
+        let result = validate_foreign_flow_not_in_single_mode("momentum", &single_momentum);
+        assert!(result.is_ok(), "Momentum in single mode should be allowed");
+        
+        let single_volume = Some(SelectionConfig::Single {
+            method: "volume_breakout".to_string(),
+        });
+        
+        let result2 = validate_foreign_flow_not_in_single_mode("volume_breakout", &single_volume);
+        assert!(result2.is_ok(), "Volume breakout in single mode should be allowed");
+    }
+    
+    #[test]
+    fn test_foreign_flow_validation_error_message_exact() {
+        let result = validate_foreign_flow_not_in_single_mode("foreign_flow", &None);
+        let err = result.unwrap_err();
+        
+        assert_eq!(
+            err,
+            "foreign_flow selection is only available in ensemble mode. Use selection_config with type='ensemble' instead."
+        );
     }
 }

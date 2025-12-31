@@ -223,6 +223,9 @@ pub async fn run_migrations(pool: &SqlitePool) -> AppResult<()> {
     add_column_if_not_exists(pool, "backtest_jobs", "progress", "REAL DEFAULT 0").await;
     add_column_if_not_exists(pool, "backtest_jobs", "completed_at", "TEXT").await;
 
+    add_column_if_not_exists(pool, "backtest_results", "custom_filter", "TEXT").await;
+    add_column_if_not_exists(pool, "backtest_results", "selection_config", "TEXT").await;
+
     tracing::info!("Database migrations completed successfully");
     Ok(())
 }
