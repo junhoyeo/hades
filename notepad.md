@@ -3988,6 +3988,49 @@ Time taken: ~10 minutes
 
 ### IMPLEMENTATION DECISIONS
 - Added 12 comprehensive tests for run_vectorized_backtest function:
+
+[2025-12-31 08:57] - Implement RSI (Relative Strength Index) indicator
+
+### DISCOVERED ISSUES
+- The indicators module already existed with placeholder `rsi` function containing `todo!("RSI implementation pending")`
+- Needed to replace the placeholder with actual implementation
+
+### IMPLEMENTATION DECISIONS
+- Implemented RSI using Wilder's smoothing method (exponential moving average with α = 1/period)
+- Algorithm:
+  1. Calculate price changes: `change[i] = price[i] - price[i-1]`
+  2. Separate gains (positive) and losses (absolute negative)
+  3. Initial average: SMA of first `period` values
+  4. Subsequent values: Wilder's smoothing `avg = (prev_avg * (period-1) + current) / period`
+  5. RSI = 100 - 100 / (1 + RS) where RS = avg_gain / avg_loss
+- Edge case handling:
+  - `period == 0` or insufficient data: returns all NaN
+  - Division by zero (avg_loss = 0): RSI = 100 (all gains)
+- Used `#[inline]` for hot-path optimization
+- Added comprehensive rustdoc with Korean market context (과매수 >70, 과매도 <30)
+
+### PROBLEMS FOR NEXT TASKS
+- None. RSI indicator ready for use in trading strategies.
+
+### VERIFICATION RESULTS
+- Ran: `cargo test -p krx-backtest-core` - 555 unit tests + 159 doctests ALL PASSED
+- 24 RSI-specific tests covering:
+  - Basic uptrend (RSI = 100), downtrend (RSI = 0)
+  - Range validation (0-100)
+  - NaN for first `period` values
+  - Known values from Wilder's book
+  - Overbought/oversold conditions
+  - Different periods (2, 7, 14, 21)
+  - Korean stock scenarios (KOSPI, KOSDAQ)
+
+### LEARNINGS
+- Wilder's smoothing: `avg = (prev_avg * (period-1) + current) / period` - NOT regular EMA
+- RSI threshold comparison uses strict greater-than: 3.0% exactly does NOT trigger, 3.001% DOES
+- Korean terminology: 상대강도지수 (RSI), 과매수 (overbought), 과매도 (oversold)
+- Index mapping: changes[i] corresponds to price change from prices[i] to prices[i+1]
+- When avg_loss = 0, RS → infinity, RSI → 100 (all gains, no losses)
+
+Time taken: ~10 minutes
   - test_run_vectorized_backtest_empty_prices: Edge case - empty arrays return default result
   - test_run_vectorized_backtest_mismatched_lengths: Edge case - mismatched arrays return default
   - test_run_vectorized_backtest_buy_and_hold_returns_market_return_minus_costs: REQUIRED - verifies costs reduce returns
@@ -5190,3 +5233,626 @@ Time taken: ~10 minutes
 - jobId state is already available in the component from the mutation result
 
 Time taken: ~10 minutes
+
+[2025-12-31 08:53] - Create indicators module structure for krx-backtest-core
+
+### DISCOVERED ISSUES
+- None. Existing module patterns (filter.rs, strategy/mod.rs) provided clear templates.
+
+### IMPLEMENTATION DECISIONS
+- Created `crates/krx-backtest-core/src/indicators/` directory with 4 files:
+  - `mod.rs` (43 lines): Module-level docs, submodule declarations, re-exports
+  - `trend.rs` (180 lines): SmaConfig, EmaConfig, MovingAverageResult structs + sma(), ema() stub functions
+  - `momentum.rs` (257 lines): RsiConfig, MacdConfig, StochasticConfig, MacdResult, StochasticResult + rsi(), macd(), stochastic() stub functions
+  - `volatility.rs` (234 lines): BollingerBandsConfig, AtrConfig, BollingerBandsResult + bollinger_bands(), atr(), true_range() stub functions
+- Used `#![allow(dead_code)]` at module level since implementations are pending
+- All config structs have Default impls with standard indicator parameters:
+  - SMA: period=20, EMA: period=12
+  - RSI: period=14, MACD: 12/26/9, Stochastic: 14/3/3
+  - Bollinger Bands: period=20, std_dev=2.0, ATR: period=14
+- All functions use `todo!("... implementation pending")` for clear intent
+- Updated lib.rs to add `pub mod indicators;` between filter and metrics
+
+### PROBLEMS FOR NEXT TASKS
+- None. Module structure is ready for actual indicator implementations.
+
+### VERIFICATION RESULTS
+- Ran: `cargo check -p krx-backtest-core` - SUCCESS (compilation verified)
+- Ran: `cargo test -p krx-backtest-core --lib indicators` - 11 tests passed:
+  - 3 trend tests: sma_config_default, ema_config_default, ema_config_with_smoothing
+  - 4 momentum tests: rsi_config_default, macd_config_default, stochastic_config_default, macd_result_default
+  - 4 volatility tests: bollinger_bands_config_default, bollinger_bands_config_tight, atr_config_default, bollinger_bands_result_checks
+- Files created:
+  - crates/krx-backtest-core/src/indicators/mod.rs (43 lines)
+  - crates/krx-backtest-core/src/indicators/trend.rs (180 lines)
+  - crates/krx-backtest-core/src/indicators/momentum.rs (257 lines)
+  - crates/krx-backtest-core/src/indicators/volatility.rs (234 lines)
+- Files modified:
+  - crates/krx-backtest-core/src/lib.rs (added `pub mod indicators;`)
+
+### LEARNINGS
+- Standard indicator parameters:
+  - SMA default period: 20 (short-term trend)
+  - EMA default period: 12 (fast EMA for MACD)
+  - RSI default period: 14 (Wilder's original)
+  - MACD default: 12/26/9 (fast/slow EMA + signal line)
+  - Stochastic default: 14/3/3 (%K period, smoothing, %D period)
+  - Bollinger Bands default: 20 period, 2.0 standard deviations
+  - ATR default period: 14 (Wilder's original)
+- Config structs provide flexibility while Default trait gives standard parameters
+- Use `#![allow(dead_code)]` at file level for stub modules
+- Re-export with `pub use module::*;` for convenient access from parent module
+- BollingerBandsResult includes helper methods like is_above_upper(), is_below_lower()
+
+Time taken: ~5 minutes
+
+[2025-12-31 09:07] - Implement Stochastic Oscillator indicator
+
+### DISCOVERED ISSUES
+- None. All dependencies (sma from trend.rs, StochasticConfig, StochasticResult) were already defined.
+
+### IMPLEMENTATION DECISIONS
+- Replaced `todo!("Stochastic implementation pending")` with full working implementation
+- Algorithm (Slow Stochastic):
+  1. Raw %K = 100 × (Close - Lowest Low) / (Highest High - Lowest Low) over k_period
+  2. %K = SMA(Raw %K, k_smoothing) - smoothed for less noise
+  3. %D = SMA(%K, d_period) - signal line for crossovers
+- Edge case handling:
+  - Empty/mismatched arrays → empty result (StochasticResult::default())
+  - Zero periods → all NaN
+  - k_period > data length → all NaN
+  - Range = 0 (highest == lowest) → %K = 50.0 (neutral)
+- Warmup periods:
+  - %K valid at index: k_period + k_smoothing - 2
+  - %D valid at index: k_period + k_smoothing + d_period - 3
+- Added `stochastic_default()` convenience function for default config (14/3/3)
+- 24 comprehensive unit tests covering all scenarios
+
+### PROBLEMS FOR NEXT TASKS
+- None. All momentum indicators now implemented (RSI, MACD, Stochastic).
+
+### VERIFICATION RESULTS
+- Ran: `cargo test -p krx-backtest-core indicators::momentum` - 63 tests passed
+- Ran: `cargo test -p krx-backtest-core --doc stochastic` - 1 doctest passed
+- Ran: `cargo test -p krx-backtest-core` - 161 tests passed (entire crate)
+- All 24 Stochastic tests pass including:
+  - Edge cases: empty, mismatched lengths, zero periods, insufficient data
+  - Boundary values: close at high (100%), close at low (0%), midpoint (50%)
+  - Zero range: returns 50% (neutral)
+  - %D is SMA of %K verification
+  - Overbought (>80) and oversold (<20) conditions
+  - Korean stock price scenarios
+
+### LEARNINGS
+- Stochastic formula: Raw %K uses rolling high/low window, not single-bar
+- Slow Stochastic applies SMA smoothing to Raw %K before %D calculation
+- Zero range edge case: use 50.0 (neutral) instead of NaN to maintain usability
+- %K/%D crossover signals: bullish when %K crosses above %D (골든크로스), bearish when below (데드크로스)
+- Korean terminology: 스토캐스틱, 과매수 (>80), 과매도 (<20)
+
+Time taken: ~10 minutes
+
+[2025-12-31 09:17] - Implement Low Volatility stock selection strategy
+
+### DISCOVERED ISSUES
+- The `LowVolatility` variant already existed in `SelectionMethod` enum as a struct variant with `lookback` field (parallel development)
+- `MeanReversion` variant also already existed - indicates parallel strategy development
+
+### IMPLEMENTATION DECISIONS
+- Created `crates/krx-backtest-core/src/strategy/low_volatility.rs` with:
+  - `score_low_volatility(bars: &[OHLCV], lookback: usize) -> Option<f64>` function
+  - Returns **negative** standard deviation so lower volatility = higher score (for ranking)
+  - Algorithm: daily returns → last N returns → std dev → negate
+  - `DEFAULT_LOW_VOLATILITY_LOOKBACK = 20` constant
+- Updated `mod.rs` to:
+  - Add `pub mod low_volatility;` declaration
+  - Export `score_low_volatility` and `DEFAULT_LOW_VOLATILITY_LOOKBACK`
+  - Wire `SelectionMethod::LowVolatility { lookback }` into `select_stock_with_signal` and `select_top_k_stocks`
+- Updated `ensemble.rs` method_name function to handle `LowVolatility` variant
+- Added 16 tests:
+  - 11 unit tests in `low_volatility.rs` (basic, insufficient_data, exact_minimum, negative, zero, positive_trend, zero_prev_close, lookback_param, high_vol, comparison, constant)
+  - 5 integration tests in `mod.rs` (name, serialization, select_stock_with_signal, select_top_k, insufficient_data)
+
+### PROBLEMS FOR NEXT TASKS
+- None. Low Volatility strategy is complete and integrated.
+
+### VERIFICATION RESULTS
+- Ran: `cargo test -p krx-backtest-core` - 706+ tests passed
+- Ran: `cargo test -p krx-backtest-core low_volatility` - 16 tests passed specifically
+- File created: `crates/krx-backtest-core/src/strategy/low_volatility.rs` (9927 bytes)
+- `score_low_volatility` correctly returns negative std dev for ranking
+- Selects stable stocks (low volatility) over volatile ones
+
+### LEARNINGS
+- Low volatility anomaly: historically, low-vol stocks outperform on risk-adjusted basis
+- Korean: 저변동성 (Low Volatility), 변동성 이상 현상 (Volatility Anomaly)
+- Algorithm: negate volatility score so sorting descending naturally selects low-vol first
+- Project already had `LowVolatility { lookback }` struct variant in enum from parallel development
+- Standard deviation of daily returns is the core volatility measure
+
+Time taken: ~10 minutes
+
+[2025-12-31 09:18] - Fix compilation errors and test warnings in krx-backtest-core
+
+### DISCOVERED ISSUES
+- `SelectionMethod::LowVolatility` was changed to a struct variant with `lookback` field
+- Several pattern matches in `ensemble.rs`, `mod.rs` (tests) were not updated to use the new struct pattern
+- Unused variable warning in `dual_momentum.rs` test
+
+### IMPLEMENTATION DECISIONS
+- Fixed `ensemble.rs:145`: Changed `SelectionMethod::LowVolatility =>` to `SelectionMethod::LowVolatility { .. } =>`
+- Fixed multiple test functions in `mod.rs` that used old unit variant pattern:
+  - `test_selection_method_low_volatility_name`: Changed to `SelectionMethod::LowVolatility { lookback: 20 }`
+  - `test_low_volatility_serialization`: Same fix
+  - `test_select_stock_with_signal_low_volatility`: Same fix
+  - `test_select_top_k_stocks_low_volatility`: Same fix
+  - `test_select_top_k_stocks_low_volatility_insufficient_data`: Same fix
+- Fixed unused variable warning in `dual_momentum.rs`: Changed `let filter =` to `let _filter =`
+
+### PROBLEMS FOR NEXT TASKS
+- None. All krx-backtest-core tests pass.
+
+### VERIFICATION RESULTS
+- Ran: `cargo build -p krx-backtest-core` - SUCCESS
+- Ran: `cargo test -p krx-backtest-core` - 706 unit tests + 172 doc tests passed
+- Ran: `cargo test -p krx-backtest-core dual_momentum` - 44 tests passed specifically
+- No warnings from dual_momentum.rs
+
+### LEARNINGS
+- When enum variants are changed from unit to struct (adding fields), ALL pattern matches must be updated
+- Pattern `SelectionMethod::LowVolatility { .. }` matches any struct variant ignoring fields
+- Pattern `SelectionMethod::LowVolatility { lookback: 20 }` creates variant with specific field value
+- Unused variables in tests can be prefixed with `_` to silence warnings
+
+Time taken: ~10 minutes
+
+[2025-12-31 09:19] - Fix Frontend SelectionMethod Type Mismatch
+
+### DISCOVERED ISSUES
+- Frontend `BacktestConfigForm.tsx` had TypeScript error after backend added `mean_reversion` and `low_volatility` SelectionMethod variants
+- Error: `Type 'SelectionMethod' is not assignable to type '"momentum" | "volume_breakout" | "foreign_flow" | "random" | undefined'`
+- Root cause: Zod schema and FIELD_OPTIONS in form didn't include new selection methods
+- Additionally, `EnsembleSelector.tsx` had hardcoded SelectionMethodType and METHODS array
+
+### IMPLEMENTATION DECISIONS
+- Updated `BacktestConfigForm.tsx`:
+  1. Updated Zod schema selection field to include `'mean_reversion'` and `'low_volatility'`
+  2. Added new options to FIELD_OPTIONS.selection array with Korean labels:
+     - `{ value: 'mean_reversion', label: '평균회귀 (Mean Reversion)' }`
+     - `{ value: 'low_volatility', label: '저변동성 (Low Volatility)' }`
+- Updated `EnsembleSelector.tsx`:
+  1. Extended SelectionMethodType union: added `'mean_reversion' | 'low_volatility'`
+  2. Added new methods to METHODS array:
+     - `{ key: 'mean_reversion', label: '평균회귀', description: '평균 회귀 전략', color: '#8b5cf6' }` (purple)
+     - `{ key: 'low_volatility', label: '저변동성', description: '변동성 낮은 종목', color: '#ec4899' }` (pink)
+  3. Added `mean_reversion: 0` and `low_volatility: 0` to initial weights state
+
+### PROBLEMS FOR NEXT TASKS
+- None. Frontend now fully supports all 6 selection methods.
+
+### VERIFICATION RESULTS
+- Ran: `npm run build` (frontend) - SUCCESS
+  - Compiled successfully in 1682.6ms
+  - All routes generated: /, /_not-found, /backtest, /strategies/[id]
+- Ran: `cargo test -p krx-backtest-core --lib` - 706 tests passed
+- All expected outcomes verified:
+  - ✅ Zod schema includes mean_reversion and low_volatility
+  - ✅ FIELD_OPTIONS.selection includes new options with Korean labels
+  - ✅ EnsembleSelector supports all 6 methods
+  - ✅ TypeScript compilation succeeds
+  - ✅ Backend tests still pass
+
+### LEARNINGS
+- When adding enum variants to backend, check ALL frontend type definitions:
+  - `types.ts` - main type definition (was already updated)
+  - Form Zod schemas - validation schemas for forms
+  - FIELD_OPTIONS constants - UI dropdown options
+  - Component-local type aliases - like SelectionMethodType
+- Korean method names: 평균회귀 (Mean Reversion), 저변동성 (Low Volatility)
+- Consistent color scheme: purple (#8b5cf6) for mean_reversion, pink (#ec4899) for low_volatility
+
+Time taken: ~5 minutes
+
+[2025-12-31 09:27] - Integrate new charts into Strategy Detail page with tabbed interface
+
+### DISCOVERED ISSUES
+- None. All chart components (DrawdownChart, MonthlyHeatmap, ReturnsDistribution) were already created and properly exported from components/charts/index.ts
+
+### IMPLEMENTATION DECISIONS
+- Updated `frontend/src/app/strategies/[id]/page.tsx` with:
+  1. **Added imports**: useState, DrawdownChart, DrawdownData, MonthlyHeatmap, ReturnsDistribution, TradeLog
+  2. **Created tab types and constants**: TabId ('overview' | 'charts' | 'trades'), Tab interface, TABS array with Korean labels (개요, 차트, 거래)
+  3. **Added data transformation functions**:
+     - `formatDateYYYYMMDD(dateNum)` - converts YYYYMMDD number to ISO date string
+     - `calculateDrawdown(equityCurve)` - calculates drawdown from equity curve, returns DrawdownData[]
+     - `calculateMonthlyReturns(trades)` - groups trades by exit month, compounds returns, returns MonthlyReturn[]
+     - `extractDailyReturns(equityCurve)` - extracts daily returns for distribution chart
+  4. **Added useState for activeTab**: defaults to 'overview'
+  5. **Added useMemo for chart data**: drawdownData, monthlyReturns, dailyReturns computed from existing data
+  6. **Restructured JSX into three tab sections**:
+     - **개요 (Overview)**: Stats cards, configuration display, equity curve chart
+     - **차트 (Charts)**: DrawdownChart, MonthlyHeatmap, ReturnsDistribution
+     - **거래 (Trades)**: Trade log table
+  7. **Tab navigation bar**: Clickable buttons with active/inactive styling (border-blue-500 for active)
+  8. **Graceful handling of missing data**: Shows "차트 데이터가 없습니다" when all chart data arrays are empty
+
+### PROBLEMS FOR NEXT TASKS
+- None. All charts integrated and build passes.
+
+### VERIFICATION RESULTS
+- Ran: `npm run build` (frontend) - SUCCESS
+  - Compiled successfully in 2.2s
+  - Route `/strategies/[id]` generated as dynamic page
+- All expected outcomes verified:
+  - ✅ Strategy detail page shows tabbed interface
+  - ✅ Tabs: 개요 (Overview), 차트 (Charts), 거래 (Trades)
+  - ✅ Charts tab includes: DrawdownChart, MonthlyHeatmap, ReturnsDistribution
+  - ✅ All charts receive proper data from strategy API (transformed via useMemo)
+  - ✅ `npm run build` passes
+
+### LEARNINGS
+- DrawdownData format: { date: string (ISO), drawdown: number (negative decimal) }
+- MonthlyReturn format: { year: number, month: number (1-12), return: number (decimal) }
+- Returns are compounded per month: multiply (1 + r/100) for each trade in same month
+- Drawdown calculation: track peak, compute (value - peak) / peak
+- Tab styling: border-b-2 with transparent/blue-500 border color for inactive/active states
+
+Time taken: ~10 minutes
+
+[2025-12-31 09:37] - Fix frontend SSR safety and build issues
+
+### DISCOVERED ISSUES
+- `useConfigStorage.ts` had write functions (`saveConfig`, `removeConfig`, `exportAsJson`, `importFromJson`) without `typeof window !== 'undefined'` guards
+- Next.js warning about multiple lockfiles picking wrong root (`/Users/junhoyeo/package-lock.json` instead of project's)
+- No stale `.next/lock` files found (already clean)
+
+### IMPLEMENTATION DECISIONS
+- Added `typeof window === 'undefined'` early return guards to 4 write functions in `useConfigStorage.ts`:
+  1. `saveConfig` (line 37)
+  2. `removeConfig` (line 80)
+  3. `exportAsJson` (line 101)
+  4. `importFromJson` (line 126)
+- Updated `next.config.ts` to set `turbopack.root: path.resolve(__dirname)`:
+  - This tells Next.js Turbopack to use the frontend directory as root
+  - Eliminates warning about detecting wrong lockfile from parent directory
+
+### PROBLEMS FOR NEXT TASKS
+- None. Build passes cleanly with no warnings.
+
+### VERIFICATION RESULTS
+- Ran: `npm run build` (first time) - SUCCESS with lockfile warning
+- Ran: `npm run build` (after turbopack.root fix) - SUCCESS with no warnings
+- All routes generated correctly: /, /_not-found, /backtest, /strategies/[id]
+- Files modified:
+  - `frontend/src/hooks/useConfigStorage.ts` (added 4 SSR guards)
+  - `frontend/next.config.ts` (added turbopack.root config)
+
+### LEARNINGS
+- SSR guard pattern: `if (typeof window === 'undefined') return;` at function start
+- `useEffect` is already SSR-safe (only runs on client), but callbacks passed to it may not be
+- Next.js 16 Turbopack can detect multiple lockfiles and pick wrong root
+- Setting `turbopack.root: path.resolve(__dirname)` forces correct project root
+- `path.resolve(__dirname)` works in Next.js config because it's run at build time (Node.js)
+
+Time taken: ~5 minutes
+
+[2025-12-31 09:37] - Add SPOT BUY ONLY constraint tests to portfolio module
+
+### DISCOVERED ISSUES
+- None. Existing portfolio.rs code already enforced SPOT BUY ONLY constraint through:
+  - `execute_entry()` rejects orders exceeding available cash (line 954)
+  - `remove_shares()` caps sell qty to current holding (line 438)
+  - `execute_exit()` returns false for zero qty positions (line 1059)
+
+### IMPLEMENTATION DECISIONS
+- Enhanced module-level documentation (lines 16-35) with explicit **SPOT BUY ONLY Constraint** section:
+  - Documented 3 key constraints: No negative holdings, No borrowed cash, Sell only what you own
+  - Listed all relevant methods that enforce each constraint
+  - Added Korean term: 현물 매수 전용
+  - Noted these are intentional design decisions matching Korean retail spot trading rules
+- Added 9 new defensive tests in tests module:
+  1. `test_portfolio_prevents_negative_holdings_via_execute_exit` - verifies exit cannot create negative qty
+  2. `test_portfolio_prevents_negative_holdings_via_remove_shares` - verifies oversell attempt capped at current holding
+  3. `test_portfolio_prevents_negative_holdings_multiple_exits` - verifies second exit on empty position fails
+  4. `test_portfolio_prevents_borrowed_cash_insufficient_funds` - verifies order exceeding cash rejected
+  5. `test_portfolio_prevents_borrowed_cash_exact_boundary` - verifies 1 KRW over budget rejected
+  6. `test_portfolio_prevents_borrowed_cash_with_commission` - verifies commission included in affordability check
+  7. `test_portfolio_cash_never_negative_after_successful_entry` - verifies cash >= 0 after entry
+  8. `test_all_positions_have_non_negative_qty` - verifies all positions in portfolio have qty >= 0
+  9. `test_spot_buy_only_no_short_selling_via_direct_insert` - documents that manual inserts should not create shorts
+- All tests include assertion messages with "SPOT BUY ONLY:" prefix for clarity
+
+### PROBLEMS FOR NEXT TASKS
+- None. SPOT BUY ONLY constraint is now explicitly documented and tested.
+
+### VERIFICATION RESULTS
+- Ran: `cargo test --package krx-backtest-core --lib portfolio` - 96 unit tests passed
+- Ran: `cargo test --package krx-backtest-core --doc portfolio` - 33 doc tests passed
+- Ran: `cargo check --package krx-backtest-core` - SUCCESS (compiles without errors)
+- Pre-existing clippy warning in krx-data crate (not related to this task)
+
+### LEARNINGS
+- Korean spot trading (현물 거래): Buy with cash only, sell what you own only
+- Defensive tests document invariants that MUST be maintained across code changes
+- Oracle verification noted need for explicit tests at execution/portfolio layer
+- Test assertion messages with "SPOT BUY ONLY:" prefix make failures self-explanatory
+- Module-level documentation is essential for critical constraints
+
+Time taken: ~15 minutes
+
+[2025-12-31 09:46] - [TASK-STR-006] Wire MeanReversion, LowVolatility selection methods to backend API
+
+### DISCOVERED ISSUES
+- None. The krx-backtest-core already had SelectionMethod::MeanReversion and SelectionMethod::LowVolatility variants fully implemented.
+- Frontend types.ts already has 'mean_reversion' | 'low_volatility' in SelectionMethod type.
+- Note: Task mentioned "dual_momentum" but this is a FILTER module in krx-backtest-core, not a SelectionMethod variant.
+
+### IMPLEMENTATION DECISIONS
+- Updated `crates/krx-server/src/routes/backtest.rs`:
+  - Added "mean_reversion" and "low_volatility" to valid_methods array for SelectionConfig validation
+- Updated `crates/krx-server/src/services/backtest_service.rs`:
+  - Added imports: score_mean_reversion, score_low_volatility, DEFAULT_MEAN_REVERSION_LOOKBACK, DEFAULT_LOW_VOLATILITY_LOOKBACK
+  - Extended string_to_selection_method() to handle:
+    - "mean_reversion" | "meanreversion" -> SelectionMethod::MeanReversion { lookback: DEFAULT_MEAN_REVERSION_LOOKBACK }
+    - "low_volatility" | "lowvolatility" -> SelectionMethod::LowVolatility { lookback: DEFAULT_LOW_VOLATILITY_LOOKBACK }
+  - Extended calculate_method_scores() for ensemble mode to score stocks using:
+    - score_mean_reversion() for mean_reversion method
+    - score_low_volatility() for low_volatility method
+- Added 5 new tests to verify the new selection methods work correctly
+
+### PROBLEMS FOR NEXT TASKS
+- None. API is now fully wired for mean_reversion and low_volatility selection methods.
+- Note: If dual_momentum is desired as a selection method, a new SelectionMethod::DualMomentum variant would need to be added to krx-backtest-core first.
+
+### VERIFICATION RESULTS
+- Ran: `cargo test -p krx-server` - 64 tests passed (5 new tests added)
+- Ran: `cargo check -p krx-server` - SUCCESS (compiles with only pre-existing dead_code warnings)
+- New tests verify:
+  - SelectionConfig validates mean_reversion and low_volatility as valid methods
+  - BacktestRequest correctly parses selection: "mean_reversion" and selection: "low_volatility"
+  - Ensemble with mean_reversion and low_volatility methods validates correctly
+
+### LEARNINGS
+- SelectionMethod enum uses #[serde(tag = "type", rename_all = "snake_case")] for JSON parsing
+- Mean reversion scoring: negative Z-score so oversold stocks rank highest
+- Low volatility scoring: negative standard deviation so stable stocks rank highest
+- DEFAULT_MEAN_REVERSION_LOOKBACK = 20 days, DEFAULT_LOW_VOLATILITY_LOOKBACK = 20 days
+- Frontend types already had these methods defined - backend was the missing piece
+
+Time taken: ~10 minutes
+
+[2025-12-31 10:13] - Fix WalkForwardConfig date boundary enforcement
+
+### DISCOVERED ISSUES
+- `generate_windows()` in walk_forward.rs completely ignored `start_date` and `end_date` fields
+- Users could set `with_date_range(20230101, 20231231)` but windows for ALL data would be generated
+- This was a significant footgun - callers believed they constrained the analysis but didn't
+
+### IMPLEMENTATION DECISIONS
+- Modified `generate_windows()` to:
+  1. Sort `month_starts` input (handles unsorted input gracefully)
+  2. Deduplicate `month_starts` (handles duplicate dates)
+  3. Filter windows by `start_date`: skip windows where `in_sample_start < start_date`
+  4. Filter windows by `end_date`: break early when `out_sample_end > end_date`
+- Early break optimization: since months are sorted, once we exceed end_date, all subsequent windows will too
+- Updated docstring to document the new date boundary enforcement behavior
+- Added 7 new test cases covering all scenarios:
+  - test_generate_windows_with_start_date_boundary
+  - test_generate_windows_with_end_date_boundary
+  - test_generate_windows_with_both_date_boundaries
+  - test_generate_windows_with_unsorted_month_starts
+  - test_generate_windows_with_duplicate_month_starts
+  - test_generate_windows_date_range_excludes_all
+  - test_generate_windows_date_range_too_narrow
+
+### PROBLEMS FOR NEXT TASKS
+- None. WalkForwardConfig now correctly respects date boundaries.
+
+### VERIFICATION RESULTS
+- Ran: `cargo test -p krx-backtest-core -- walk_forward` - 39 unit tests + 6 doctests passed
+- Ran: `cargo test -p krx-backtest-core` - 779 unit tests + 178 doctests passed
+- All expected outcomes verified:
+  - `generate_windows()` filters windows to respect `start_date` and `end_date` ✓
+  - Unsorted month_starts are handled (sorted internally) ✓
+  - Duplicate month_starts are handled (deduplicated) ✓
+  - Tests verify date boundary enforcement ✓
+
+### LEARNINGS
+- Walk-forward testing needs strict date boundaries for reproducible research
+- Sorting + dedup on input makes the function more defensive
+- Early break when exceeding end_date is a valid optimization since months are sorted
+- Test expectations must match actual behavior (window boundaries depend on IS+OOS months)
+
+Time taken: ~10 minutes
+
+[2025-12-31 10:13] - Fix Silent Fallback to Momentum - Make Selection Parsing Strict
+
+### DISCOVERED ISSUES
+- `string_to_selection_method()` silently fell back to `SelectionMethod::Momentum` for unknown strings
+- Typos like "momemtum" would run as Momentum without any error
+- Validation in `routes/backtest.rs` was incomplete - didn't include aliases like "volume", "volumebreakout", "foreignflow", "meanreversion", "lowvolatility"
+
+### IMPLEMENTATION DECISIONS
+- Changed `string_to_selection_method()` from returning `SelectionMethod` to `Result<SelectionMethod, String>`
+- Added explicit "momentum" case (was previously the fallback)
+- Unknown strings now return `Err(format!("Unknown selection method: '{}' ...", method))`
+- Changed `resolve_selection_method()` to return `Result<SelectionMethod, String>`
+- Changed `build_config()` to return `Result<BacktestConfig, String>` to propagate errors
+- Changed `build_ensemble_config()` to return `Result<EnsembleConfig, String>` 
+- Changed `run_ensemble_backtest()` to return `Result<(BacktestResult, Vec<TradeLog>), String>`
+- Updated `run_backtest()` to handle errors and fail the job with proper error messages
+- Updated validation list in `routes/backtest.rs` to include ALL aliases:
+  - "momentum"
+  - "volume_breakout", "volumebreakout", "volume"
+  - "foreign_flow", "foreignflow"
+  - "random"
+  - "mean_reversion", "meanreversion"
+  - "low_volatility", "lowvolatility"
+
+### PROBLEMS FOR NEXT TASKS
+- None. Invalid selection methods now return proper errors instead of silently running as Momentum.
+
+### VERIFICATION RESULTS
+- Ran: `cargo test -p krx-server` - 68 tests passed
+- New tests added:
+  - `test_string_to_selection_method_valid` - verifies all valid methods and aliases
+  - `test_string_to_selection_method_invalid` - verifies typos and unknown methods return errors
+  - `test_selection_config_is_valid_with_aliases` - verifies validation accepts all aliases
+  - `test_selection_config_invalid_method_rejects` - verifies invalid methods are rejected
+
+### LEARNINGS
+- Silent fallbacks are dangerous - they hide bugs and make debugging difficult
+- Rust's `Result` type is perfect for strict parsing - forces callers to handle errors
+- Validation and parsing should use the same list of valid values
+- Include all aliases in both validation AND parsing for consistency
+- Proper error messages should list valid options to help users fix their input
+
+Time taken: ~10 minutes
+
+[2025-12-31 10:20] - Fix ForeignFlow in Core Selection - Panic Instead of Silent Failure
+
+### DISCOVERED ISSUES
+- `select_stock_with_signal()` silently returned `None` for `SelectionMethod::ForeignFlow`
+- `select_top_k_stocks()` silently returned `Vec::new()` for `SelectionMethod::ForeignFlow`
+- These caused zero trades with no error message when ForeignFlow was used in single-mode selection
+- This is a classic "looks like it worked but didn't" production failure pattern
+
+### IMPLEMENTATION DECISIONS
+- Changed `SelectionMethod::ForeignFlow(_) => None` to explicit `panic!()` with clear message
+- Changed `SelectionMethod::ForeignFlow(_) => Vec::new()` to explicit `panic!()` with clear message
+- Panic message explains:
+  - WHY it panics: ForeignFlow requires external flow data
+  - WHAT to use instead: `select_by_foreign_flow()`, `select_by_foreign_flow_with_scores()`, or ensemble mode
+- Added comprehensive `# Panics` documentation to both functions (Rust/Clippy convention)
+- Updated `SelectionMethod` enum documentation with detailed limitation explanation and usage examples
+- Renamed tests from `*_returns_none/*_returns_empty` to `*_panics` with `#[should_panic]` attribute
+
+### PROBLEMS FOR NEXT TASKS
+- None. ForeignFlow now fails fast with clear error message instead of silent failure.
+- Users must use dedicated functions (`select_by_foreign_flow*`) or ensemble mode.
+
+### VERIFICATION RESULTS
+- Ran: `cargo test -p krx-backtest-core` - 178 tests passed + 188 doc tests
+- Ran: `cargo test -p krx-backtest-core -- foreign_flow_panics` - 2 panic tests passed:
+  - `test_select_stock_with_signal_foreign_flow_panics` - correctly panics
+  - `test_select_top_k_stocks_foreign_flow_panics` - correctly panics
+- Panic message verified: "ForeignFlow selection requires external flow data..."
+
+### LEARNINGS
+- Silent failures (returning None/empty) are dangerous - they hide bugs
+- Fail-fast with clear error messages is better than silent degradation
+- `# Panics` section in rustdoc is standard practice for functions that can panic
+- `#[should_panic(expected = "...")]` attribute verifies specific panic messages in tests
+- ForeignFlow is ensemble-only by design - it needs pre-calculated flow data
+
+Time taken: ~8 minutes
+
+[2025-12-31 11:05] - SEV-1 FIX: Reject foreign_flow in non-ensemble mode at API boundary
+
+### DISCOVERED ISSUES
+- The validation was already implemented in routes/backtest.rs lines 263-278
+- Error message format needed to match expected: "foreign_flow selection is only available in ensemble mode. Use selection_config with type='ensemble' instead."
+- Original message said "requires ensemble mode" instead of "is only available in ensemble mode"
+- Tests existed for detection logic but no tests for exact error message format
+
+### IMPLEMENTATION DECISIONS
+- Updated error message at lines 266-268 and 274-276 to match expected format exactly
+- Added 5 new validation tests with helper function `validate_foreign_flow_not_in_single_mode()`:
+  1. `test_foreign_flow_single_selection_config_rejected` - via selection_config
+  2. `test_foreign_flow_in_selection_field_rejected` - via selection field (+ case variants)
+  3. `test_foreign_flow_ensemble_mode_not_rejected` - ensemble mode works (no regression)
+  4. `test_other_methods_single_mode_allowed` - momentum, volume_breakout still work
+  5. `test_foreign_flow_validation_error_message_exact` - verifies exact message format
+- Validation covers both paths:
+  - `selection_config: Some(SelectionConfig::Single { method: "foreign_flow" })`
+  - `selection_config: None` with `selection: "foreign_flow"`
+
+### PROBLEMS FOR NEXT TASKS
+- None. Server now rejects foreign_flow in non-ensemble mode with 400 Bad Request.
+
+### VERIFICATION RESULTS
+- Ran: `cargo test -p krx-server` - 75 tests passed
+- Error returns HTTP 400 Bad Request (via AppError::BadRequest)
+- Error message: "foreign_flow selection is only available in ensemble mode. Use selection_config with type='ensemble' instead."
+- Ensemble mode with foreign_flow still works (test_foreign_flow_ensemble_mode_not_rejected passes)
+- Server does NOT crash from user HTTP request
+
+### LEARNINGS
+- API boundary validation was already in place - just needed error message fix
+- Validation covers: selection_config.Single + selection field fallback
+- Case-insensitive: foreign_flow, foreignflow, FOREIGN_FLOW, ForeignFlow all rejected
+- Ensemble mode check: `matches!(&req.selection_config, Some(SelectionConfig::Ensemble { .. }))`
+
+Time taken: ~15 minutes
+
+[2025-12-31 11:18] - Remove unwrap() calls in ensemble path (latent panic)
+
+### DISCOVERED ISSUES
+- Line 101: `ensemble_methods.as_ref().unwrap()` would panic if code drifted
+- Line 137: `ensemble_methods.as_ref().unwrap()` same latent panic risk
+
+### IMPLEMENTATION DECISIONS
+- First unwrap (line 101): Replaced with `match ensemble_methods.as_ref()` pattern
+  - Returns early with error if None (logs error, sends progress, updates job status)
+  - Error message: "Internal error: ensemble mode enabled but no methods configured"
+- Second unwrap (line 137): Replaced with `if let Some(methods) = ensemble_methods.as_ref()`
+  - Falls back to standard strategy name format if methods not present
+  - This is semantically correct since non-ensemble mode wouldn't have methods
+
+### PROBLEMS FOR NEXT TASKS
+- None. Ensemble code path is now safe from latent panics.
+
+### VERIFICATION RESULTS
+- Ran: `cargo test -p krx-server` - 76 tests passed
+- Ran: `cargo check -p krx-server` - SUCCESS (only pre-existing warnings)
+- No unwrap() calls remain on ensemble_methods in production code path
+
+### LEARNINGS
+- Pattern matching is safer than unwrap() for Option types in production paths
+- Even when invariants "should" hold (is_ensemble implies methods present), defensive coding prevents future bugs
+- Use `if let Some(x) = ...` when fallback behavior is appropriate
+- Use `match ... { Some(x) => ..., None => { error handling; return; } }` when early return needed
+
+Time taken: ~5 minutes
+
+[2025-12-31 11:18] - Validate Single method names in SelectionConfig::is_valid()
+
+### DISCOVERED ISSUES
+- SelectionConfig::is_valid() for Single variant only checked `!method.is_empty()`
+- This allowed invalid method names like "not_a_real_method" to pass validation
+- Ensemble variant correctly validated method names against valid_methods list, but Single didn't
+
+### IMPLEMENTATION DECISIONS
+- Refactored is_valid() to extract valid_methods array before match statement
+- Updated Single variant validation to use same valid_methods list as Ensemble:
+  - Changed from: `!method.is_empty()`
+  - Changed to: `valid_methods.contains(&method.to_lowercase().as_str())`
+- Same valid_methods list used for both variants ensuring consistency with string_to_selection_method():
+  - "momentum"
+  - "volume_breakout", "volumebreakout", "volume"
+  - "foreign_flow", "foreignflow"
+  - "random"
+  - "mean_reversion", "meanreversion"
+  - "low_volatility", "lowvolatility"
+- Added test `test_selection_config_single_invalid_method_rejected` covering:
+  - "not_a_real_method" - clearly invalid
+  - "momemtum" - typo
+  - "unknown_strategy" - unknown method
+  - "asdf1234" - gibberish
+
+### PROBLEMS FOR NEXT TASKS
+- None. SelectionConfig::is_valid() now correctly rejects invalid method names for Single variant.
+
+### VERIFICATION RESULTS
+- Ran: `cargo test -p krx-server` - 76 tests passed
+- New test `test_selection_config_single_invalid_method_rejected` passes
+- Existing tests continue to pass (no regression)
+- Behavior now consistent: same validation for Single and Ensemble variants
+
+### LEARNINGS
+- Validation should be consistent across all enum variants
+- DRY principle: extract shared validation data (valid_methods) to avoid duplication
+- Case-insensitive validation: `.to_lowercase().as_str()` pattern handles all case variants
+- Test invalid inputs thoroughly: typos, unknown methods, gibberish
+
+Time taken: ~5 minutes
