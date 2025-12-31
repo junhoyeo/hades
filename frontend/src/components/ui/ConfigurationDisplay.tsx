@@ -21,6 +21,8 @@ const METHOD_LABELS: Record<string, string> = {
   volume_breakout: '거래량 돌파',
   foreign_flow: '외국인 수급',
   random: '랜덤',
+  mean_reversion: '평균회귀',
+  low_volatility: '저변동성',
 };
 
 const METHOD_DESCRIPTIONS: Record<string, string> = {
@@ -28,6 +30,8 @@ const METHOD_DESCRIPTIONS: Record<string, string> = {
   volume_breakout: '거래량 급증 종목 선정',
   foreign_flow: '외국인 순매수 기준 상위 종목 선정',
   random: '무작위 종목 선정 (베이스라인)',
+  mean_reversion: '평균 회귀 전략',
+  low_volatility: '변동성 낮은 종목 선정',
 };
 
 const METRIC_LABELS: Record<string, string> = {
@@ -41,6 +45,8 @@ const METHOD_COLORS: Record<string, string> = {
   volume_breakout: '#10b981',
   foreign_flow: '#f59e0b',
   random: '#6b7280',
+  mean_reversion: '#8b5cf6',
+  low_volatility: '#ec4899',
 };
 
 function formatCurrency(value: number): string {

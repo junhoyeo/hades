@@ -112,6 +112,38 @@ function formatPercent(value: number): string {
   return `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
 }
 
+const SUNDAY = 0;
+const SATURDAY = 6;
+
+function generateTradingDays(startYYYYMMDD: number, endYYYYMMDD: number): number[] {
+  const dates: number[] = [];
+  
+  const startYear = Math.floor(startYYYYMMDD / 10000);
+  const startMonth = Math.floor((startYYYYMMDD % 10000) / 100) - 1;
+  const startDay = startYYYYMMDD % 100;
+  
+  const endYear = Math.floor(endYYYYMMDD / 10000);
+  const endMonth = Math.floor((endYYYYMMDD % 10000) / 100) - 1;
+  const endDay = endYYYYMMDD % 100;
+  
+  const current = new Date(startYear, startMonth, startDay);
+  const end = new Date(endYear, endMonth, endDay);
+  
+  while (current <= end) {
+    const dayOfWeek = current.getDay();
+    if (dayOfWeek !== SUNDAY && dayOfWeek !== SATURDAY) {
+      const yyyymmdd = 
+        current.getFullYear() * 10000 + 
+        (current.getMonth() + 1) * 100 + 
+        current.getDate();
+      dates.push(yyyymmdd);
+    }
+    current.setDate(current.getDate() + 1);
+  }
+  
+  return dates;
+}
+
 function formatKRW(value: number): string {
   return new Intl.NumberFormat('ko-KR').format(value) + '원';
 }
@@ -138,7 +170,6 @@ export default function StrategyDetailPage() {
     );
     const sortedTrades = [...validTrades].sort((a, b) => a.exit_date - b.exit_date);
 
-    // Group trades by exit_date and collect returns
     const dailyReturnsByDate = new Map<number, number[]>();
     for (const trade of sortedTrades) {
       const existing = dailyReturnsByDate.get(trade.exit_date) || [];
@@ -146,8 +177,6 @@ export default function StrategyDetailPage() {
       dailyReturnsByDate.set(trade.exit_date, existing);
     }
 
-    // Build equity curve using AVERAGE return per day (equal-weight portfolio)
-    // Not multiplication - that was causing thousands of % returns!
     const curve = Array.from(dailyReturnsByDate.entries())
       .sort((a, b) => a[0] - b[0])
       .reduce<Array<{ date: number; value: number }>>((acc, [date, returns]) => {
@@ -157,64 +186,70 @@ export default function StrategyDetailPage() {
         return acc;
       }, []);
 
+    const earliestEntryDate = validTrades.length > 0
+      ? Math.min(...validTrades.map(t => t.entry_date))
+      : 0;
+    const latestExitDate = curve.length > 0 ? curve[curve.length - 1].date : 0;
+    
+    const normalizedMarket = result.market?.toLowerCase() || 'kospi';
+
     return {
       strategyEquityCurve: curve,
-      startDate: curve.length > 0 ? curve[0].date : 0,
-      endDate: curve.length > 0 ? curve[curve.length - 1].date : 0,
-      marketType: (result.market === 'all' ? 'kospi' : result.market) as 'kospi' | 'kosdaq',
+      startDate: earliestEntryDate || (curve.length > 0 ? curve[0].date : 0),
+      endDate: latestExitDate,
+      marketType: (normalizedMarket === 'all' ? 'kospi' : normalizedMarket) as 'kospi' | 'kosdaq',
     };
   }, [data]);
 
   const { data: benchmarkData } = useMarketBenchmark(marketType, startDate, endDate);
 
   const equityCurve: PercentReturnData[] = useMemo(() => {
-    // If we have benchmark data, use its daily dates for granularity
-    // and carry forward strategy values for dates between trade exits
-    if (benchmarkData && benchmarkData.length > 0) {
-      // Build a map for quick lookup of strategy equity values by date
-      const strategyValueByDate = new Map<number, number>();
-      strategyEquityCurve.forEach((point) => {
-        strategyValueByDate.set(point.date, point.value);
-      });
-
-      // Sort strategy dates to find the last known value before any benchmark date
-      const sortedStrategyDates = [...strategyValueByDate.keys()].sort((a, b) => a - b);
-      
-      // Build daily equity curve using benchmark dates as reference
-      let lastStrategyValue = INITIAL_CAPITAL;
-      
-      return benchmarkData.map((benchmark) => {
-        // Find the most recent strategy value on or before this date
-        for (let i = sortedStrategyDates.length - 1; i >= 0; i--) {
-          if (sortedStrategyDates[i] <= benchmark.date) {
-            lastStrategyValue = strategyValueByDate.get(sortedStrategyDates[i])!;
-            break;
-          }
-        }
-        
-        const strategyReturn = ((lastStrategyValue - INITIAL_CAPITAL) / INITIAL_CAPITAL) * 100;
-        return {
-          date: benchmark.date,
-          strategyReturn,
-          benchmarkReturn: benchmark.cumulativeReturn,
-        };
-      });
+    if (strategyEquityCurve.length === 0) {
+      return [];
     }
 
-    // Fallback: no benchmark data, use strategy points directly
-    return strategyEquityCurve.map((point) => {
-      const strategyReturn = ((point.value - INITIAL_CAPITAL) / INITIAL_CAPITAL) * 100;
+    const strategyValueByDate = new Map<number, number>();
+    strategyEquityCurve.forEach((point) => {
+      strategyValueByDate.set(point.date, point.value);
+    });
+
+    const sortedStrategyDates = [...strategyValueByDate.keys()].sort((a, b) => a - b);
+    
+    const dailyDates = benchmarkData && benchmarkData.length > 0
+      ? benchmarkData.map(b => b.date)
+      : generateTradingDays(startDate, endDate);
+
+    let lastStrategyValue = INITIAL_CAPITAL;
+    
+    return dailyDates.map((date) => {
+      for (let i = sortedStrategyDates.length - 1; i >= 0; i--) {
+        if (sortedStrategyDates[i] <= date) {
+          lastStrategyValue = strategyValueByDate.get(sortedStrategyDates[i])!;
+          break;
+        }
+      }
+      
+      const strategyReturn = ((lastStrategyValue - INITIAL_CAPITAL) / INITIAL_CAPITAL) * 100;
+      const benchmarkPoint = benchmarkData?.find(b => b.date === date);
+      
       return {
-        date: point.date,
+        date,
         strategyReturn,
-        benchmarkReturn: undefined,
+        benchmarkReturn: benchmarkPoint?.cumulativeReturn,
       };
     });
-  }, [strategyEquityCurve, benchmarkData]);
+  }, [strategyEquityCurve, benchmarkData, startDate, endDate]);
+
+  const dailyEquityForDrawdown = useMemo(() => {
+    return equityCurve.map(point => ({
+      date: point.date,
+      value: INITIAL_CAPITAL * (1 + point.strategyReturn / 100),
+    }));
+  }, [equityCurve]);
 
   const drawdownData = useMemo(() => 
-    calculateDrawdown(strategyEquityCurve), 
-    [strategyEquityCurve]
+    calculateDrawdown(dailyEquityForDrawdown), 
+    [dailyEquityForDrawdown]
   );
 
   const monthlyReturns = useMemo(() => 
