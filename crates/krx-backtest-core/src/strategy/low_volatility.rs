@@ -206,7 +206,10 @@ mod tests {
 
         // Consistent 2% returns should have low volatility
         let score_val = score.unwrap();
-        assert!(score_val > -0.01, "Consistent trend should have low volatility");
+        assert!(
+            score_val > -0.01,
+            "Consistent trend should have low volatility"
+        );
     }
 
     #[test]

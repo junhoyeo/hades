@@ -346,7 +346,10 @@ mod tests {
         }
         // Last value should be valid and negative (price below mean)
         assert!(!zscores[4].is_nan());
-        assert!(zscores[4] < 0.0, "Z-score should be negative for price below mean");
+        assert!(
+            zscores[4] < 0.0,
+            "Z-score should be negative for price below mean"
+        );
     }
 
     #[test]
@@ -356,7 +359,10 @@ mod tests {
         let zscores = calculate_zscore(&prices, 5);
 
         assert!(!zscores[4].is_nan());
-        assert!(zscores[4] > 0.0, "Z-score should be positive for price above mean");
+        assert!(
+            zscores[4] > 0.0,
+            "Z-score should be positive for price above mean"
+        );
     }
 
     #[test]
@@ -435,11 +441,15 @@ mod tests {
 
         let score = score_mean_reversion(&bars, 5);
         assert!(score.is_some());
-        
+
         // Price dropped to 85, well below average of ~96
         // Z-score should be negative, so score (negative Z) should be positive
         let s = score.unwrap();
-        assert!(s > 0.0, "Oversold stock should have positive score, got {}", s);
+        assert!(
+            s > 0.0,
+            "Oversold stock should have positive score, got {}",
+            s
+        );
     }
 
     #[test]
@@ -455,11 +465,15 @@ mod tests {
 
         let score = score_mean_reversion(&bars, 5);
         assert!(score.is_some());
-        
+
         // Price rose to 115, well above average
         // Z-score should be positive, so score (negative Z) should be negative
         let s = score.unwrap();
-        assert!(s < 0.0, "Overbought stock should have negative score, got {}", s);
+        assert!(
+            s < 0.0,
+            "Overbought stock should have negative score, got {}",
+            s
+        );
     }
 
     #[test]
@@ -504,7 +518,10 @@ mod tests {
         ];
 
         let score = score_mean_reversion(&bars, 5);
-        assert!(score.is_none(), "Constant prices should return None due to zero std dev");
+        assert!(
+            score.is_none(),
+            "Constant prices should return None due to zero std dev"
+        );
     }
 
     #[test]
@@ -530,7 +547,7 @@ mod tests {
             OHLCV::new(20250102, 100, 105, 95, 102, 1000),
             OHLCV::new(20250103, 102, 107, 97, 101, 1000),
             OHLCV::new(20250104, 101, 106, 96, 100, 1000),
-            OHLCV::new(20250105, 100, 105, 70, 75, 1000),  // Big drop
+            OHLCV::new(20250105, 100, 105, 70, 75, 1000), // Big drop
         ];
 
         // Stock B: price dropped moderately (slightly oversold)
@@ -539,7 +556,7 @@ mod tests {
             OHLCV::new(20250102, 100, 105, 95, 102, 1000),
             OHLCV::new(20250103, 102, 107, 97, 101, 1000),
             OHLCV::new(20250104, 101, 106, 96, 100, 1000),
-            OHLCV::new(20250105, 100, 105, 90, 95, 1000),  // Small drop
+            OHLCV::new(20250105, 100, 105, 90, 95, 1000), // Small drop
         ];
 
         let score_a = score_mean_reversion(&bars_a, 5).unwrap();
@@ -567,7 +584,7 @@ mod tests {
 
         let score = score_mean_reversion(&bars, 5);
         assert!(score.is_some());
-        
+
         // Price dropped from ~53000 average to 49500 -> oversold -> positive score
         let s = score.unwrap();
         assert!(s > 0.0, "Oversold Korean stock should have positive score");

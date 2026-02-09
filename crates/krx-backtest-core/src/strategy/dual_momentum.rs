@@ -466,10 +466,10 @@ mod tests {
     fn test_passes_with_korean_rf_rate() {
         // Using Korea's typical risk-free rate (3%)
         let filter = DualMomentumFilter::new(252, 0.03);
-        
+
         // 10% return, 5% benchmark → passes
         assert!(filter.passes(0.10, 0.05));
-        
+
         // 2% return (below RF) → fails
         assert!(!filter.passes(0.02, 0.01));
     }
@@ -489,7 +489,7 @@ mod tests {
     fn test_passes_absolute_negative() {
         let filter = DualMomentumFilter::new(252, 0.03);
         assert!(!filter.passes_absolute(0.02)); // 2% < 3%
-        assert!(!filter.passes_absolute(0.0));  // 0% < 3%
+        assert!(!filter.passes_absolute(0.0)); // 0% < 3%
         assert!(!filter.passes_absolute(-0.05)); // -5% < 3%
     }
 
@@ -532,13 +532,13 @@ mod tests {
     fn test_passes_dual_momentum_function() {
         // Both conditions satisfied
         assert!(passes_dual_momentum(0.15, 0.10, 0.03));
-        
+
         // Fails absolute momentum
         assert!(!passes_dual_momentum(0.02, 0.01, 0.03));
-        
+
         // Fails relative momentum
         assert!(!passes_dual_momentum(0.05, 0.10, 0.03));
-        
+
         // Fails both
         assert!(!passes_dual_momentum(-0.05, 0.10, 0.03));
     }
@@ -613,7 +613,7 @@ mod tests {
     #[test]
     fn test_calculate_momentum_return_single_bar() {
         let bars = vec![OHLCV::new(20250101, 100, 110, 95, 100, 1000)];
-        
+
         // Lookback of 1 should return 0% (same bar start and end)
         let ret = calculate_momentum_return(&bars, 1);
         assert!(ret.is_some());
@@ -723,10 +723,7 @@ mod tests {
 
     #[test]
     fn test_filter_by_dual_momentum_with_returns_basic() {
-        let stocks = vec![
-            ("005930".to_string(), 0.15),
-            ("000660".to_string(), -0.05),
-        ];
+        let stocks = vec![("005930".to_string(), 0.15), ("000660".to_string(), -0.05)];
 
         let passed = filter_by_dual_momentum_with_returns(&stocks, 0.10, 0.0);
         assert_eq!(passed.len(), 1);
@@ -801,10 +798,10 @@ mod tests {
         let stocks = vec![
             ("삼성전자".to_string(), 0.12),   // Samsung: 12% → passes
             ("SK하이닉스".to_string(), 0.05), // SK Hynix: 5% → fails relative
-            ("NAVER".to_string(), 0.15),     // NAVER: 15% → passes
-            ("카카오".to_string(), -0.08),   // Kakao: -8% → fails absolute
-            ("현대차".to_string(), 0.10),    // Hyundai: 10% → passes
-            ("LG에너지".to_string(), 0.02),  // LG Energy: 2% → fails absolute
+            ("NAVER".to_string(), 0.15),      // NAVER: 15% → passes
+            ("카카오".to_string(), -0.08),    // Kakao: -8% → fails absolute
+            ("현대차".to_string(), 0.10),     // Hyundai: 10% → passes
+            ("LG에너지".to_string(), 0.02),   // LG Energy: 2% → fails absolute
         ];
 
         let passed: Vec<_> = stocks
