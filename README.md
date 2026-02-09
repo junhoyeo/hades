@@ -1,174 +1,241 @@
 # Hades
 
-High-performance Korean stock (KOSPI/KOSDAQ) backtesting system in Rust with a Next.js web dashboard.
+AI-friendly CLI for Korean stock (KOSPI/KOSDAQ) data and backtesting. Outputs machine-readable JSON by default.
 
-## Features
+## Installation
 
-- **Korean Market Rules**: Price limits (±30%), tick sizes, transaction tax (거래세)
-- **VI System**: Volatility Interruption with 3%/6% dynamic and 10% static thresholds
-- **Spot Trading**: 현물 거래 only (no short selling, no margin)
-- **Cross-Sectional Backtests**: Momentum/ranking strategies across multiple assets
-- **Vectorized Backtests**: Single-asset signal-based backtests with Rayon parallelization
-- **Web Dashboard**: Real-time backtest execution with equity curves and metrics
-- **Advanced Filters**: Universe filtering by market cap, trading value, volatility
-- **Ensemble Selection**: Weighted multi-factor stock selection (momentum + foreign flow + volume)
-- **Foreign Investor Flow**: Track and rank by 외국인 순매수 (foreign net buying)
+```bash
+git clone https://github.com/junhoyeo/hades
+cd hades
+cargo build --release
 
-## Recent Updates (2024-12)
+# Binary available at ./target/release/hades
+```
 
-### 앙상블 구성 상세 보기 (Ensemble Details)
-Strategy detail page now shows complete ensemble configuration:
-- Each method with Korean name (모멘텀, 거래량 돌파, 외국인 수급)
-- Weight percentage with visual bar
-- Method parameters (조회 기간, 기준 지표, 선정 종목 수)
+## Quick Start
 
-### 백테스트 완료 링크 (Completion Link)
-When backtest completes, shows "상세 결과 보기 →" button linking directly to strategy detail page.
+```bash
+# Sync OHLCV data
+pip install pykrx pandas pyarrow tqdm
+hades sync
 
-### 일별 수익률 차트 (Daily Equity Chart)
-수익률 비교 chart now displays daily granularity instead of monthly:
-- Strategy equity interpolated to daily using benchmark dates
-- Clearer visualization of daily price movements
-- Stairstep pattern showing equity changes on trade exit days
+# List available symbols
+hades list --limit 10
 
-### Bug Fixes
-- Fixed equity curve calculation (average daily returns instead of multiplication)
-- Fixed custom filter preset button (no longer clears user values)
-- Fixed chart tick formatter (handles all Time types robustly)  
-- Added input validation (frontend NaN checks, backend overflow protection)
-- Wired up `min_avg_trading_value` custom filter to actually work
+# Get ticker info
+hades ticker 005930
+
+# Get OHLCV data
+hades ohlcv 005930 --from 2024-01-01 --to 2024-12-31
+
+# Run backtest
+hades backtest --market kospi --strategy momentum --top-k 10
+
+# Get foreign investor flow
+hades foreign-flow 005930 --days 30
+```
+
+## Commands
+
+### `hades sync`
+
+Sync OHLCV data from KRX. Wraps the Python sync script.
+
+```bash
+hades sync              # Incremental sync
+hades sync --init 1     # Initialize with 1 year of data
+hades sync --init 3     # Initialize with 3 years of data
+```
+
+### `hades list`
+
+List available symbols with OHLCV data.
+
+```bash
+hades list
+hades list --limit 20
+hades list --format table
+```
+
+**Output (JSON):**
+```json
+{
+  "market": "all",
+  "count": 5,
+  "symbols": ["000020", "000040", "000050", "000060", "000070"]
+}
+```
+
+### `hades ticker <symbol>`
+
+Get ticker information and data availability for a symbol.
+
+```bash
+hades ticker 005930
+hades ticker 005930 --format table
+```
+
+**Output (JSON):**
+```json
+{
+  "symbol": "005930",
+  "market": "KOSPI",
+  "data_available": true,
+  "first_date": "2024-01-02",
+  "last_date": "2025-01-31",
+  "total_bars": 260,
+  "last_close": 53400
+}
+```
+
+### `hades ohlcv <symbol>`
+
+Get OHLCV (Open, High, Low, Close, Volume) data.
+
+```bash
+hades ohlcv 005930
+hades ohlcv 005930 --from 2024-01-01 --to 2024-06-30
+hades ohlcv 005930 --limit 30
+hades ohlcv 005930 --format csv
+```
+
+**Output (JSON):**
+```json
+{
+  "symbol": "005930",
+  "bars": [
+    {
+      "date": "2024-01-02",
+      "open": 74200,
+      "high": 74500,
+      "low": 73800,
+      "close": 74300,
+      "volume": 12345678,
+      "amount": 912345678000
+    }
+  ]
+}
+```
+
+### `hades backtest`
+
+Run cross-sectional momentum backtests.
+
+```bash
+# Basic backtest
+hades backtest --market kospi --strategy momentum --top-k 10
+
+# With date range
+hades backtest --market kosdaq --strategy momentum --top-k 5 \
+  --from 2023-01-01 --to 2024-12-31
+
+# With rotation period
+hades backtest --market all --strategy momentum --top-k 20 \
+  --rotation monthly
+
+# With filter preset
+hades backtest --market kospi --strategy momentum --top-k 10 \
+  --filter conservative
+
+# With entry timing
+hades backtest --market kospi --strategy momentum --top-k 10 \
+  --entry day2
+```
+
+**Options:**
+| Option | Values | Default | Description |
+|--------|--------|---------|-------------|
+| `--market` | kospi, kosdaq, all | all | Market to trade |
+| `--strategy` | momentum, volume_breakout, mean_reversion, low_volatility, random | momentum | Selection strategy |
+| `--top-k` | 1-100 | 10 | Number of stocks to hold |
+| `--rotation` | weekly, monthly | monthly | Rebalancing frequency |
+| `--filter` | conservative, moderate, aggressive | moderate | Universe filter |
+| `--entry` | day1, gapdown | day1 | Entry timing |
+| `--from` | YYYY-MM-DD | 1 year ago | Start date |
+| `--to` | YYYY-MM-DD | today | End date |
+
+**Output (JSON):**
+```json
+{
+  "config": {
+    "market": "kospi",
+    "strategy": "momentum",
+    "top_k": 10,
+    "rotation": "monthly",
+    "filter_preset": "moderate",
+    "entry": "day1",
+    "start_date": "2024-01-01",
+    "end_date": "2024-12-31"
+  },
+  "results": {
+    "total_return_pct": 25.34,
+    "final_value": 125340000,
+    "initial_capital": 100000000,
+    "num_trades": 120,
+    "avg_stocks_passed": 45.5
+  }
+}
+```
+
+### `hades foreign-flow <symbol>`
+
+Get foreign investor flow data.
+
+```bash
+hades foreign-flow 005930
+hades foreign-flow 005930 --days 60
+hades foreign-flow 005930 --format table
+```
+
+**Output (JSON):**
+```json
+{
+  "symbol": "005930",
+  "period_days": 30,
+  "metrics": {
+    "total_net_buy_volume": 45678901,
+    "total_net_buy_value": 2500000000000,
+    "avg_daily_net_buy_volume": 1522630.0,
+    "avg_daily_net_buy_value": 83333333333.3,
+    "consecutive_buy_days": 5
+  }
+}
+```
+
+## Output Formats
+
+All commands support `--format` option:
+
+| Format | Description |
+|--------|-------------|
+| `json` | Machine-readable JSON (default) |
+| `csv` | Comma-separated values |
+| `table` | Human-readable table |
+
+```bash
+hades ohlcv 005930 --format json   # Default
+hades ohlcv 005930 --format csv    # For spreadsheets
+hades ohlcv 005930 --format table  # For humans
+```
 
 ## Project Structure
 
 ```
 hades/
 ├── crates/
+│   ├── hades-cli/         # CLI binary (this tool)
 │   ├── krx-market/        # Korean market rules (266 tests)
 │   ├── krx-data/          # Data providers & types (253 tests)
 │   ├── krx-backtest-core/ # Backtest engines (494 tests)
 │   ├── krx-server/        # REST API server (Axum)
 │   ├── krx-viz/           # Visualization components
 │   └── tossinvest/        # TossInvest API client (16 tests)
-├── frontend/              # Next.js web dashboard
-│   ├── src/app/           # Pages (/, /backtest, /strategies/[id])
-│   ├── src/components/    # React components
-│   └── src/lib/           # Types & utilities
 ├── scripts/
-│   ├── sync_krx_data.py   # OHLCV data downloader (pykrx)
-│   └── sync_foreign_flow.py # Foreign investor data sync
-├── data/
-│   ├── ohlcv/             # Parquet files per symbol
-│   └── foreign_flow/      # Foreign investor flow data
-└── docs/
-    └── advanced-backtesting.md  # Advanced features documentation
-```
-
-## Quick Start
-
-### 1. Install Dependencies
-
-```bash
-git clone https://github.com/junhoyeo/hades
-cd hades
-
-# Build Rust backend
-cargo build --release
-
-# Install frontend dependencies
-cd frontend && npm install && cd ..
-```
-
-### 2. Sync Data
-
-```bash
-# Install Python dependencies
-pip install pykrx pandas pyarrow tqdm
-
-# Download OHLCV data (1 year by default)
-python scripts/sync_krx_data.py --sync
-```
-
-### 3. Run the Application
-
-```bash
-# Terminal 1: Start backend server (from project root!)
-./target/release/krx-server
-
-# Terminal 2: Start frontend
-cd frontend && npm run dev
-```
-
-**Access the dashboard at http://localhost:3000**
-
-Backend API runs at http://localhost:3001
-
-## Web Dashboard Features
-
-### Backtest Configuration
-- **Market**: KOSPI, KOSDAQ, or All
-- **Filter Presets**: Conservative, Moderate, Aggressive (or Custom)
-- **Rotation Period**: Weekly or Monthly
-- **Selection Method**: Momentum, Volume Breakout, Foreign Flow, Random
-- **Entry Timing**: Day 1 open, Gap down, Day 2-5 entry
-
-### Ensemble Selection
-Combine multiple selection methods with custom weights:
-```
-Momentum: 50%
-Foreign Flow: 30%
-Volume Breakout: 20%
-```
-
-### Results Display
-- Equity curve chart with benchmark comparison
-- Performance metrics (Return, Sharpe, Sortino, Max DD, Win Rate)
-- Monthly returns heatmap
-- Trade-by-trade breakdown
-
-## Advanced Backtesting Features
-
-See [docs/advanced-backtesting.md](docs/advanced-backtesting.md) for full documentation.
-
-### Universe Filters
-
-| Preset | Market Cap | Trading Value | Description |
-|--------|------------|---------------|-------------|
-| Conservative | Top 500 | ≥₩1B/day | Large, liquid stocks |
-| Moderate | Top 1000 | ≥₩500M/day | Balanced |
-| Aggressive | All | ≥₩100M/day | Maximum universe |
-
-### Selection Methods
-
-| Method | Description |
-|--------|-------------|
-| **Momentum** | Rank by price change over lookback period |
-| **Volume Breakout** | Select stocks with unusual volume spikes |
-| **Foreign Flow** | Rank by 외국인 순매수 (foreign net buying) |
-| **Random** | Random selection for baseline comparison |
-
-### API Example
-
-```bash
-curl -X POST http://localhost:3001/api/backtest/run \
-  -H "Content-Type: application/json" \
-  -d '{
-    "start_date": "2024-01-01",
-    "end_date": "2024-12-31",
-    "initial_capital": 100000000,
-    "market": "kospi",
-    "filter": "conservative",
-    "rotation": "monthly",
-    "selection": "momentum",
-    "top_k": 10,
-    "selection_config": {
-      "type": "ensemble",
-      "methods": [
-        {"method": "momentum", "weight": 0.5},
-        {"method": "foreign_flow", "weight": 0.3},
-        {"method": "volume_breakout", "weight": 0.2}
-      ]
-    }
-  }'
+│   ├── sync_krx_data.py       # OHLCV data downloader (pykrx)
+│   └── sync_foreign_flow.py   # Foreign investor data sync
+└── data/
+    ├── ohlcv/             # Parquet files per symbol
+    └── foreign_flow/      # Foreign investor flow data
 ```
 
 ## Rust Library Usage
@@ -214,29 +281,11 @@ let result = run_ranking_backtest(&prices, &rankings, 0.34, &config);
 println!("Sharpe: {:.2}", result.sharpe_ratio);
 ```
 
-### Universe Filtering
-
-```rust
-use krx_backtest_core::filter::{UniverseFilter, FilterPreset, apply_universe_filter};
-
-// Use a preset
-let filter = UniverseFilter::from_preset(FilterPreset::Conservative);
-
-// Or customize
-let filter = UniverseFilter {
-    min_market_cap: Some(100_000_000_000),  // ₩100B
-    min_trading_value: Some(1_000_000_000), // ₩1B/day
-    max_volatility: Some(50.0),             // 50%
-    ..Default::default()
-};
-
-let filtered_stocks = apply_universe_filter(&all_stocks, &filter);
-```
-
 ## Crates
 
 | Crate | Description | Tests |
 |-------|-------------|-------|
+| `hades-cli` | AI-friendly CLI for stock data and backtesting | - |
 | `krx-market` | Korean market rules (ticks, limits, VI, fees) | 266 |
 | `krx-data` | Data providers, types, foreign flow | 253 |
 | `krx-backtest-core` | Backtest engines, filters, ensemble | 494 |
@@ -266,19 +315,6 @@ let filtered_stocks = apply_universe_filter(&all_stocks, &filter);
 | < ₩500,000 | ₩500 |
 | ≥ ₩500,000 | ₩1,000 |
 
-## Data Sync
-
-```bash
-# Initial download (5 years)
-python scripts/sync_krx_data.py --init --years 5
-
-# Daily incremental sync
-python scripts/sync_krx_data.py --sync
-
-# Sync foreign investor data
-python scripts/sync_foreign_flow.py --days 30
-```
-
 ## Development
 
 ```bash
@@ -288,21 +324,12 @@ cargo test --workspace
 # Run specific crate tests
 cargo test -p krx-backtest-core
 
+# Build CLI
+cargo build --release -p hades-cli
+
 # Check for issues
 cargo clippy --workspace
-
-# Frontend dev
-cd frontend && npm run dev
-
-# Frontend build
-cd frontend && npm run build
 ```
-
-## Tech Stack
-
-- **Backend**: Rust, Axum, SQLite, Parquet
-- **Frontend**: Next.js 16, React, TypeScript, Tailwind CSS, Recharts
-- **Data**: pykrx (Python), Parquet files
 
 ## License
 

@@ -1,0 +1,25 @@
+[package]
+name = "hades-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "AI-friendly CLI for Korean stock data queries and backtesting"
+
+[[bin]]
+name = "hades"
+path = "src/main.rs"
+
+[dependencies]
+krx-data = { path = "../krx-data" }
+krx-backtest-core = { path = "../krx-backtest-core" }
+krx-market = { path = "../krx-market" }
+clap = { version = "4", features = ["derive"] }
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+rust_decimal.workspace = true
+thiserror.workspace = true
+anyhow = "1.0"
+comfy-table = "7"
