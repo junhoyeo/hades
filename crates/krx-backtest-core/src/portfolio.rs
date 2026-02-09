@@ -462,11 +462,7 @@ impl Position {
 
         Self {
             qty: new_qty,
-            avg_entry_price: if new_qty > 0 {
-                self.avg_entry_price
-            } else {
-                0
-            },
+            avg_entry_price: if new_qty > 0 { self.avg_entry_price } else { 0 },
             realized_pnl: self.realized_pnl + pnl,
         }
     }
@@ -1934,7 +1930,9 @@ mod tests {
     #[test]
     fn test_execute_exit_existing_position_succeeds() {
         let mut portfolio = KrwPortfolio::new(100_000_000);
-        portfolio.positions.insert(0, Position::with_entry(100, 50_000));
+        portfolio
+            .positions
+            .insert(0, Position::with_entry(100, 50_000));
         portfolio.cash = 95_000_000;
 
         let success = portfolio.execute_exit(0, 55_000, 5_000, 10.0);
@@ -1959,7 +1957,9 @@ mod tests {
     #[test]
     fn test_execute_exit_pnl_calculated_correctly() {
         let mut portfolio = KrwPortfolio::new(100_000_000);
-        portfolio.positions.insert(0, Position::with_entry(100, 50_000));
+        portfolio
+            .positions
+            .insert(0, Position::with_entry(100, 50_000));
         portfolio.cash = 95_000_000;
 
         portfolio.execute_exit(0, 55_000, 5_000, 10.0);
@@ -1998,7 +1998,9 @@ mod tests {
     #[test]
     fn test_execute_exit_with_loss() {
         let mut portfolio = KrwPortfolio::new(100_000_000);
-        portfolio.positions.insert(0, Position::with_entry(100, 50_000));
+        portfolio
+            .positions
+            .insert(0, Position::with_entry(100, 50_000));
         portfolio.cash = 95_000_000;
 
         let success = portfolio.execute_exit(0, 45_000, 5_000, 10.0);
@@ -2011,7 +2013,9 @@ mod tests {
     #[test]
     fn test_execute_exit_zero_slippage() {
         let mut portfolio = KrwPortfolio::new(100_000_000);
-        portfolio.positions.insert(0, Position::with_entry(100, 50_000));
+        portfolio
+            .positions
+            .insert(0, Position::with_entry(100, 50_000));
         portfolio.cash = 95_000_000;
 
         let success = portfolio.execute_exit(0, 55_000, 0, 0.0);
@@ -2157,7 +2161,9 @@ mod tests {
     fn test_portfolio_prevents_negative_holdings_via_execute_exit() {
         // SPOT BUY ONLY: execute_exit cannot create negative holdings
         let mut portfolio = KrwPortfolio::new(10_000_000);
-        portfolio.positions.insert(0, Position::with_entry(50, 100_000));
+        portfolio
+            .positions
+            .insert(0, Position::with_entry(50, 100_000));
         portfolio.cash = 5_000_000;
 
         // Execute exit on the position
@@ -2180,7 +2186,10 @@ mod tests {
 
         // Should result in 0 shares, NOT -50 shares
         assert_eq!(after_oversell.qty(), 0);
-        assert!(after_oversell.qty() >= 0, "SPOT BUY ONLY: Position qty must be >= 0 after oversell attempt");
+        assert!(
+            after_oversell.qty() >= 0,
+            "SPOT BUY ONLY: Position qty must be >= 0 after oversell attempt"
+        );
 
         // Realized P&L should only reflect the 100 shares we actually held
         // (55,000 - 50,000) * 100 = 500,000
@@ -2191,7 +2200,9 @@ mod tests {
     fn test_portfolio_prevents_negative_holdings_multiple_exits() {
         // SPOT BUY ONLY: Multiple exits cannot drive qty negative
         let mut portfolio = KrwPortfolio::new(10_000_000);
-        portfolio.positions.insert(0, Position::with_entry(100, 50_000));
+        portfolio
+            .positions
+            .insert(0, Position::with_entry(100, 50_000));
         portfolio.cash = 5_000_000;
 
         // First exit succeeds
@@ -2201,7 +2212,10 @@ mod tests {
 
         // Second exit on empty position should fail (return false)
         let success2 = portfolio.execute_exit(0, 55_000, 0, 0.0);
-        assert!(!success2, "SPOT BUY ONLY: Cannot exit a position with 0 qty");
+        assert!(
+            !success2,
+            "SPOT BUY ONLY: Cannot exit a position with 0 qty"
+        );
 
         // Qty is still 0, not negative
         assert_eq!(portfolio.get_position(0).unwrap().qty(), 0);
@@ -2216,7 +2230,10 @@ mod tests {
         let success = portfolio.execute_entry(0, 50_000, 100, 0, 0.0);
 
         // Order should be REJECTED (not create negative cash)
-        assert!(!success, "SPOT BUY ONLY: Should reject order exceeding cash");
+        assert!(
+            !success,
+            "SPOT BUY ONLY: Should reject order exceeding cash"
+        );
 
         // Cash should remain unchanged at 1M (NOT go negative)
         assert_eq!(portfolio.cash, 1_000_000);
@@ -2235,7 +2252,10 @@ mod tests {
         let success = portfolio.execute_entry(0, 50_001, 100, 0, 0.0);
 
         // Should be rejected
-        assert!(!success, "SPOT BUY ONLY: Should reject order exceeding cash by even 1 KRW");
+        assert!(
+            !success,
+            "SPOT BUY ONLY: Should reject order exceeding cash by even 1 KRW"
+        );
         assert_eq!(portfolio.cash, 5_000_000);
     }
 
@@ -2249,7 +2269,10 @@ mod tests {
         // Total = 5,000,001 KRW (1 KRW over budget)
         let success = portfolio.execute_entry(0, 49_000, 100, 100_001, 0.0);
 
-        assert!(!success, "SPOT BUY ONLY: Commission must be included in cash check");
+        assert!(
+            !success,
+            "SPOT BUY ONLY: Commission must be included in cash check"
+        );
         assert_eq!(portfolio.cash, 5_000_000);
     }
 
@@ -2262,7 +2285,10 @@ mod tests {
         let success = portfolio.execute_entry(0, 50_000, 100, 0, 0.0);
         assert!(success);
 
-        assert!(portfolio.cash >= 0, "SPOT BUY ONLY: Cash must be >= 0 after entry");
+        assert!(
+            portfolio.cash >= 0,
+            "SPOT BUY ONLY: Cash must be >= 0 after entry"
+        );
         assert_eq!(portfolio.cash, 5_000_000);
     }
 
@@ -2298,7 +2324,9 @@ mod tests {
         let mut portfolio = KrwPortfolio::new(10_000_000);
 
         // Create a normal position
-        portfolio.positions.insert(0, Position::with_entry(100, 50_000));
+        portfolio
+            .positions
+            .insert(0, Position::with_entry(100, 50_000));
 
         // Execute exit should not result in negative
         let pos = portfolio.get_position(0).unwrap();

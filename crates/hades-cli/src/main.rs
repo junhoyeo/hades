@@ -14,8 +14,8 @@ use comfy_table::{Table, presets::UTF8_FULL};
 use serde::Serialize;
 
 use krx_backtest_core::strategy::{
-    run_detailed_backtest, BacktestConfig, EntryMethod, FilterPreset, MarketFilter,
-    RotationPeriod, SelectionMethod,
+    BacktestConfig, EntryMethod, FilterPreset, MarketFilter, RotationPeriod, SelectionMethod,
+    run_detailed_backtest,
 };
 use krx_data::{DataProvider, ForeignFlowLoader, OHLCV, ParquetDataProvider, Symbol};
 
@@ -306,13 +306,20 @@ async fn main() {
             entry,
             from,
             to,
-        } => run_backtest(&market, &strategy, top_k, &rotation, &filter, &entry, from, to, cli.format).await,
-        Commands::ForeignFlow { symbol, days } => {
-            run_foreign_flow(&symbol, days, cli.format).await
+        } => {
+            run_backtest(
+                &market, &strategy, top_k, &rotation, &filter, &entry, from, to, cli.format,
+            )
+            .await
         }
+        Commands::ForeignFlow { symbol, days } => run_foreign_flow(&symbol, days, cli.format).await,
         Commands::List { market, limit } => run_list(&market, limit, cli.format).await,
         Commands::Price { symbol } => run_price(&symbol, cli.format).await,
-        Commands::Chart { symbol, output, days } => run_chart(&symbol, output, days, cli.format).await,
+        Commands::Chart {
+            symbol,
+            output,
+            days,
+        } => run_chart(&symbol, output, days, cli.format).await,
     };
 
     if let Err(e) = result {
@@ -330,7 +337,10 @@ async fn run_sync(init_years: Option<u32>, market: &str) -> Result<()> {
     let script_path = PathBuf::from("scripts/sync_krx_data.py");
 
     if !script_path.exists() {
-        anyhow::bail!("Sync script not found at {:?}. Run from project root.", script_path);
+        anyhow::bail!(
+            "Sync script not found at {:?}. Run from project root.",
+            script_path
+        );
     }
 
     let mut cmd = Command::new("python3");
@@ -369,7 +379,11 @@ async fn run_sync(init_years: Option<u32>, market: &str) -> Result<()> {
         anyhow::bail!(
             "Sync script failed (exit code {}): {}",
             exit_code,
-            if stderr.is_empty() { stdout.to_string() } else { stderr.to_string() }
+            if stderr.is_empty() {
+                stdout.to_string()
+            } else {
+                stderr.to_string()
+            }
         );
     }
 }
@@ -429,14 +443,8 @@ async fn run_ohlcv(
         .await
         .context(format!("Failed to load data for symbol {}", symbol))?;
 
-    let start_date = from
-        .map(|s| parse_date(&s))
-        .transpose()?
-        .unwrap_or(0);
-    let end_date = to
-        .map(|s| parse_date(&s))
-        .transpose()?
-        .unwrap_or(99999999);
+    let start_date = from.map(|s| parse_date(&s)).transpose()?.unwrap_or(0);
+    let end_date = to.map(|s| parse_date(&s)).transpose()?.unwrap_or(99999999);
 
     let bars = provider
         .get_ohlcv(&sym, start_date, end_date)
@@ -484,7 +492,9 @@ async fn run_backtest(
     let data_dir = PathBuf::from("data/ohlcv");
     let mut provider = ParquetDataProvider::new(&data_dir);
 
-    let symbols = provider.list_symbols().await
+    let symbols = provider
+        .list_symbols()
+        .await
         .context("Failed to list symbols from data/ohlcv")?;
 
     let market_filter = match market.to_lowercase().as_str() {
@@ -502,28 +512,29 @@ async fn run_backtest(
 
     let today = chrono::Local::now().naive_local().date();
     let one_year_ago = today - chrono::Duration::days(365);
-    
+
     let start_date = from
         .map(|s| parse_date(&s))
         .transpose()?
         .unwrap_or_else(|| {
-            one_year_ago.year() * 10000 + one_year_ago.month() as i32 * 100 + one_year_ago.day() as i32
+            one_year_ago.year() * 10000
+                + one_year_ago.month() as i32 * 100
+                + one_year_ago.day() as i32
         });
     let end_date = to
         .map(|s| parse_date(&s))
         .transpose()?
-        .unwrap_or_else(|| {
-            today.year() * 10000 + today.month() as i32 * 100 + today.day() as i32
-        });
+        .unwrap_or_else(|| today.year() * 10000 + today.month() as i32 * 100 + today.day() as i32);
 
     let mut all_data: HashMap<String, Vec<OHLCV>> = HashMap::new();
     for sym_str in &filtered_symbols {
         let sym = Symbol::new(sym_str);
         if provider.load_symbol(&sym).await.is_ok()
             && let Ok(bars) = provider.get_ohlcv(&sym, start_date, end_date).await
-                && !bars.is_empty() {
-                    all_data.insert(sym_str.clone(), bars);
-                }
+            && !bars.is_empty()
+        {
+            all_data.insert(sym_str.clone(), bars);
+        }
     }
 
     if all_data.is_empty() {
@@ -554,8 +565,13 @@ async fn run_backtest(
         _ => EntryMethod::Day1,
     };
 
-    let mut config =
-        BacktestConfig::new(filter_preset, rotation_period, selection_method, entry_method, market_filter);
+    let mut config = BacktestConfig::new(
+        filter_preset,
+        rotation_period,
+        selection_method,
+        entry_method,
+        market_filter,
+    );
     config.basket_size = top_k;
 
     let universe: Vec<String> = all_data.keys().cloned().collect();
@@ -591,12 +607,15 @@ async fn run_foreign_flow(symbol: &str, days: u32, format: OutputFormat) -> Resu
 
     let today = chrono::Local::now().naive_local().date();
     let start_day = today - chrono::Duration::days(days as i64 * 2);
-    
+
     let end_date = today.year() * 10000 + today.month() as i32 * 100 + today.day() as i32;
-    let start_date = start_day.year() * 10000 + start_day.month() as i32 * 100 + start_day.day() as i32;
+    let start_date =
+        start_day.year() * 10000 + start_day.month() as i32 * 100 + start_day.day() as i32;
 
     let metrics = match loader.load_date_range(start_date, end_date) {
-        Ok(flow_data) => ForeignFlowLoader::calculate_n_day_flow(&flow_data, symbol, end_date, days),
+        Ok(flow_data) => {
+            ForeignFlowLoader::calculate_n_day_flow(&flow_data, symbol, end_date, days)
+        }
         Err(_) => None,
     };
 
@@ -620,7 +639,10 @@ async fn run_price(symbol: &str, format: OutputFormat) -> Result<()> {
     let script_path = PathBuf::from("scripts/get_price.py");
 
     if !script_path.exists() {
-        anyhow::bail!("Price script not found at {:?}. Run from project root.", script_path);
+        anyhow::bail!(
+            "Price script not found at {:?}. Run from project root.",
+            script_path
+        );
     }
 
     let mut cmd = Command::new("python3");
@@ -633,9 +655,9 @@ async fn run_price(symbol: &str, format: OutputFormat) -> Result<()> {
     let stdout = String::from_utf8_lossy(&output.stdout);
 
     if output.status.success() {
-        let price_data: serde_json::Value = serde_json::from_str(&stdout)
-            .context("Failed to parse price data")?;
-        
+        let price_data: serde_json::Value =
+            serde_json::from_str(&stdout).context("Failed to parse price data")?;
+
         let price_output = PriceOutput {
             symbol: price_data["symbol"].as_str().unwrap_or(symbol).to_string(),
             name: price_data["name"].as_str().unwrap_or("").to_string(),
@@ -662,26 +684,47 @@ async fn run_price(symbol: &str, format: OutputFormat) -> Result<()> {
                 table.add_row(vec!["Name", &price_output.name]);
                 table.add_row(vec!["Date", &price_output.date]);
                 table.add_row(vec!["Price", &format!("₩{}", price_output.price)]);
-                table.add_row(vec!["Change", &format!("{:+} ({:+.2}%)", price_output.change, price_output.change_pct)]);
+                table.add_row(vec![
+                    "Change",
+                    &format!(
+                        "{:+} ({:+.2}%)",
+                        price_output.change, price_output.change_pct
+                    ),
+                ]);
                 table.add_row(vec!["Volume", &price_output.volume.to_string()]);
                 println!("{table}");
             }
             OutputFormat::Csv => {
                 println!("symbol,name,date,price,change,change_pct,volume");
-                println!("{},{},{},{},{},{:.2},{}", 
-                    price_output.symbol, price_output.name, price_output.date,
-                    price_output.price, price_output.change, price_output.change_pct, price_output.volume);
+                println!(
+                    "{},{},{},{},{},{:.2},{}",
+                    price_output.symbol,
+                    price_output.name,
+                    price_output.date,
+                    price_output.price,
+                    price_output.change,
+                    price_output.change_pct,
+                    price_output.volume
+                );
             }
         }
         Ok(())
     } else {
         let error_data: serde_json::Value = serde_json::from_str(&stdout)
             .unwrap_or_else(|_| serde_json::json!({"error": stdout.to_string()}));
-        anyhow::bail!("Price fetch failed: {}", error_data["error"].as_str().unwrap_or(&stdout));
+        anyhow::bail!(
+            "Price fetch failed: {}",
+            error_data["error"].as_str().unwrap_or(&stdout)
+        );
     }
 }
 
-async fn run_chart(symbol: &str, output: Option<String>, days: u32, format: OutputFormat) -> Result<()> {
+async fn run_chart(
+    symbol: &str,
+    output: Option<String>,
+    days: u32,
+    format: OutputFormat,
+) -> Result<()> {
     let data_dir = PathBuf::from("data/ohlcv");
     let mut provider = ParquetDataProvider::new(&data_dir);
     let sym = Symbol::new(symbol);
@@ -701,7 +744,7 @@ async fn run_chart(symbol: &str, output: Option<String>, days: u32, format: Outp
     }
 
     let bars: Vec<_> = bars.into_iter().rev().take(days as usize).rev().collect();
-    
+
     if bars.is_empty() {
         anyhow::bail!("No data in the specified date range");
     }
@@ -723,8 +766,10 @@ async fn run_chart(symbol: &str, output: Option<String>, days: u32, format: Outp
         .iter()
         .enumerate()
         .map(|(i, b)| {
-            let x = margin as f64 + (i as f64 / (bars.len() - 1).max(1) as f64) * chart_width as f64;
-            let y = (height - margin) as f64 - ((b.close - min_close) as f64 / range) * chart_height as f64;
+            let x =
+                margin as f64 + (i as f64 / (bars.len() - 1).max(1) as f64) * chart_width as f64;
+            let y = (height - margin) as f64
+                - ((b.close - min_close) as f64 / range) * chart_height as f64;
             (x, y)
         })
         .collect();
@@ -741,7 +786,10 @@ async fn run_chart(symbol: &str, output: Option<String>, days: u32, format: Outp
         })
         .collect();
 
-    let first_date = bars.first().map(|b| format_date(b.date)).unwrap_or_default();
+    let first_date = bars
+        .first()
+        .map(|b| format_date(b.date))
+        .unwrap_or_default();
     let last_date = bars.last().map(|b| format_date(b.date)).unwrap_or_default();
 
     let y_axis_bottom = height - margin;
@@ -857,14 +905,18 @@ fn output_ohlcv(data: &OhlcvOutput, format: OutputFormat) -> Result<()> {
         OutputFormat::Csv => {
             println!("date,open,high,low,close,volume,amount");
             for bar in &data.bars {
-                println!("{},{},{},{},{},{},{}", 
-                    bar.date, bar.open, bar.high, bar.low, bar.close, bar.volume, bar.amount);
+                println!(
+                    "{},{},{},{},{},{},{}",
+                    bar.date, bar.open, bar.high, bar.low, bar.close, bar.volume, bar.amount
+                );
             }
         }
         OutputFormat::Table => {
             let mut table = Table::new();
             table.load_preset(UTF8_FULL);
-            table.set_header(vec!["Date", "Open", "High", "Low", "Close", "Volume", "Amount"]);
+            table.set_header(vec![
+                "Date", "Open", "High", "Low", "Close", "Volume", "Amount",
+            ]);
             for bar in &data.bars {
                 table.add_row(vec![
                     bar.date.clone(),

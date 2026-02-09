@@ -63,5 +63,4 @@ impl DashboardService {
     pub async fn overview(&self) -> Result<AssetSectionsResult, TossInvestError> {
         self.asset_sections_all(vec!["OVERVIEW".to_string()]).await
     }
-
 }

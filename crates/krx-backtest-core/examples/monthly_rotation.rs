@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::env;
 use std::path::PathBuf;
 
-use krx_data::{DataProvider, ParquetDataProvider, Symbol, OHLCV};
+use krx_data::{DataProvider, OHLCV, ParquetDataProvider, Symbol};
 
 const COMMISSION_RATE: f64 = 0.0005;
 const TAX_RATE: f64 = 0.0015;
@@ -584,10 +584,7 @@ fn execute_momentum_confirm_strategy(
 
 fn print_header(strategy: &Strategy) {
     println!("\n{}", "=".repeat(100));
-    println!(
-        "  MONTHLY ROTATION BACKTEST - {} Strategy",
-        strategy.name()
-    );
+    println!("  MONTHLY ROTATION BACKTEST - {} Strategy", strategy.name());
     println!("  {}", strategy.description());
     println!("{}", "=".repeat(100));
     println!();
@@ -667,10 +664,7 @@ fn print_summary(results: &[MonthResult], strategy: &Strategy) {
     println!("  SUMMARY - {} Strategy", strategy.name());
     println!("{}", "=".repeat(100));
     println!();
-    println!(
-        "  Initial Capital:     {:>20} KRW",
-        format_number(initial)
-    );
+    println!("  Initial Capital:     {:>20} KRW", format_number(initial));
     println!(
         "  Final Value:         {:>20} KRW",
         format_number(final_value)

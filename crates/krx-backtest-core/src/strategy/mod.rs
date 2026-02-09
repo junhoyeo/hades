@@ -32,13 +32,13 @@ pub mod mean_reversion;
 pub mod relative_strength;
 
 pub use dual_momentum::{
-    calculate_momentum_return, filter_by_dual_momentum, filter_by_dual_momentum_with_returns,
-    passes_dual_momentum, DualMomentumFilter, DEFAULT_LOOKBACK_DAYS,
+    DEFAULT_LOOKBACK_DAYS, DualMomentumFilter, calculate_momentum_return, filter_by_dual_momentum,
+    filter_by_dual_momentum_with_returns, passes_dual_momentum,
 };
-pub use ensemble::{ensemble_select, select_top_n, EnsembleConfig, WeightedMethod};
-pub use low_volatility::{score_low_volatility, DEFAULT_LOW_VOLATILITY_LOOKBACK};
-pub use mean_reversion::{score_mean_reversion, DEFAULT_MEAN_REVERSION_LOOKBACK};
-pub use relative_strength::{score_relative_strength, DEFAULT_RELATIVE_STRENGTH_LOOKBACK};
+pub use ensemble::{EnsembleConfig, WeightedMethod, ensemble_select, select_top_n};
+pub use low_volatility::{DEFAULT_LOW_VOLATILITY_LOOKBACK, score_low_volatility};
+pub use mean_reversion::{DEFAULT_MEAN_REVERSION_LOOKBACK, score_mean_reversion};
+pub use relative_strength::{DEFAULT_RELATIVE_STRENGTH_LOOKBACK, score_relative_strength};
 
 use chrono::{Datelike, NaiveDate, Weekday};
 use krx_data::{ForeignFlowParams, OHLCV};
@@ -74,8 +74,7 @@ pub const BASKET_SIZE: usize = 10;
 // =============================================================================
 
 /// Market filter for selecting KOSPI, KOSDAQ, or all stocks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum MarketFilter {
     /// Include all stocks
     #[default]
@@ -118,7 +117,6 @@ impl MarketFilter {
     }
 }
 
-
 // =============================================================================
 // FILTER PRESETS
 // =============================================================================
@@ -131,8 +129,7 @@ impl MarketFilter {
 /// | Min Avg Value  | 50억원      | 10억원    | 5억원      |
 /// | Min Price      | 10,000원    | 5,000원   | 1,000원    |
 /// | Min Activity   | 90%         | 80%       | 70%        |
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum FilterPreset {
     /// High liquidity, established stocks only
     Conservative,
@@ -165,14 +162,12 @@ impl FilterPreset {
     }
 }
 
-
 // =============================================================================
 // ROTATION PERIODS
 // =============================================================================
 
 /// Rotation period for portfolio rebalancing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum RotationPeriod {
     /// Weekly rotation (~17 periods Sep-Dec)
     Weekly,
@@ -206,7 +201,6 @@ impl RotationPeriod {
         }
     }
 }
-
 
 // =============================================================================
 // SELECTION METHODS
@@ -314,14 +308,12 @@ impl SelectionMethod {
     }
 }
 
-
 // =============================================================================
 // ENTRY METHODS
 // =============================================================================
 
 /// Entry timing method.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum EntryMethod {
     /// Enter on the first day of the period
     #[default]
@@ -346,7 +338,6 @@ impl EntryMethod {
         vec![EntryMethod::Day1, EntryMethod::GapDown]
     }
 }
-
 
 // =============================================================================
 // STOCK FILTER
@@ -793,13 +784,13 @@ pub fn filter_universe(
 
         if let Some((avg_vol, avg_val, price, activity, data_days)) = metrics
             && data_days >= filter.lookback_days / 2
-                && avg_vol >= filter.min_avg_volume
-                && avg_val >= filter.min_avg_value
-                && price >= filter.min_price
-                && activity >= filter.min_activity_ratio
-            {
-                passed.push(symbol.clone());
-            }
+            && avg_vol >= filter.min_avg_volume
+            && avg_val >= filter.min_avg_value
+            && price >= filter.min_price
+            && activity >= filter.min_activity_ratio
+        {
+            passed.push(symbol.clone());
+        }
     }
 
     passed
@@ -848,10 +839,11 @@ pub fn filter_universe_extended(
     if let Some(min_months) = filter.min_listing_months {
         passed.retain(|symbol| {
             if let Some(bars) = all_data.get(symbol)
-                && let Some(first_bar) = bars.first() {
-                    let listing_months = calculate_listing_months(first_bar.date, selection_date);
-                    return listing_months >= min_months;
-                }
+                && let Some(first_bar) = bars.first()
+            {
+                let listing_months = calculate_listing_months(first_bar.date, selection_date);
+                return listing_months >= min_months;
+            }
             false
         });
     }
@@ -950,9 +942,10 @@ pub fn select_stock_with_signal(
             for symbol in universe {
                 let hist = get_historical_data(all_data, symbol, selection_date);
                 if let Some(mom) = calculate_momentum(&hist, lookback_days)
-                    && (best.is_none() || mom > best.as_ref().unwrap().1) {
-                        best = Some((symbol.clone(), mom));
-                    }
+                    && (best.is_none() || mom > best.as_ref().unwrap().1)
+                {
+                    best = Some((symbol.clone(), mom));
+                }
             }
             best
         }
@@ -961,9 +954,10 @@ pub fn select_stock_with_signal(
             for symbol in universe {
                 let hist = get_historical_data(all_data, symbol, selection_date);
                 if let Some(ratio) = calculate_volume_breakout(&hist, lookback_days)
-                    && (best.is_none() || ratio > best.as_ref().unwrap().1) {
-                        best = Some((symbol.clone(), ratio));
-                    }
+                    && (best.is_none() || ratio > best.as_ref().unwrap().1)
+                {
+                    best = Some((symbol.clone(), ratio));
+                }
             }
             best
         }
@@ -989,9 +983,10 @@ pub fn select_stock_with_signal(
             for symbol in universe {
                 let hist = get_historical_data(all_data, symbol, selection_date);
                 if let Some(score) = score_mean_reversion(&hist, lb)
-                    && (best.is_none() || score > best.as_ref().unwrap().1) {
-                        best = Some((symbol.clone(), score));
-                    }
+                    && (best.is_none() || score > best.as_ref().unwrap().1)
+                {
+                    best = Some((symbol.clone(), score));
+                }
             }
             best
         }
@@ -1005,9 +1000,10 @@ pub fn select_stock_with_signal(
             for symbol in universe {
                 let hist = get_historical_data(all_data, symbol, selection_date);
                 if let Some(score) = score_low_volatility(&hist, lb)
-                    && (best.is_none() || score > best.as_ref().unwrap().1) {
-                        best = Some((symbol.clone(), score));
-                    }
+                    && (best.is_none() || score > best.as_ref().unwrap().1)
+                {
+                    best = Some((symbol.clone(), score));
+                }
             }
             best
         }
@@ -1698,22 +1694,27 @@ mod tests {
         let all = SelectionMethod::all();
         assert_eq!(all.len(), 7);
         assert!(all.iter().any(|m| matches!(m, SelectionMethod::Momentum)));
-        assert!(all
-            .iter()
-            .any(|m| matches!(m, SelectionMethod::VolumeBreakout)));
-        assert!(all
-            .iter()
-            .any(|m| matches!(m, SelectionMethod::ForeignFlow(_))));
+        assert!(
+            all.iter()
+                .any(|m| matches!(m, SelectionMethod::VolumeBreakout))
+        );
+        assert!(
+            all.iter()
+                .any(|m| matches!(m, SelectionMethod::ForeignFlow(_)))
+        );
         assert!(all.iter().any(|m| matches!(m, SelectionMethod::Random)));
-        assert!(all
-            .iter()
-            .any(|m| matches!(m, SelectionMethod::MeanReversion { .. })));
-        assert!(all
-            .iter()
-            .any(|m| matches!(m, SelectionMethod::RelativeStrength { .. })));
-        assert!(all
-            .iter()
-            .any(|m| matches!(m, SelectionMethod::LowVolatility { .. })));
+        assert!(
+            all.iter()
+                .any(|m| matches!(m, SelectionMethod::MeanReversion { .. }))
+        );
+        assert!(
+            all.iter()
+                .any(|m| matches!(m, SelectionMethod::RelativeStrength { .. }))
+        );
+        assert!(
+            all.iter()
+                .any(|m| matches!(m, SelectionMethod::LowVolatility { .. }))
+        );
     }
 
     #[test]

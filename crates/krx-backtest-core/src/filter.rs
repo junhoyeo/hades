@@ -60,7 +60,7 @@ impl UniverseFilter {
     /// Aggressive filter: All stocks, >100M KRW/day, >3 months
     pub fn aggressive() -> Self {
         Self {
-            market_cap_top_n: None, // No cap limit
+            market_cap_top_n: None,                   // No cap limit
             min_avg_trading_value: Some(100_000_000), // 100M KRW = 1억
             min_listing_months: Some(3),
             market: MarketType::All,

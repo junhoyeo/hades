@@ -21,10 +21,10 @@
 #![allow(clippy::ptr_arg)]
 
 use krx_backtest_core::strategy::{
-    BacktestConfig, BacktestResult, EntryMethod, FilterPreset, MarketFilter, RotationPeriod,
-    SelectionMethod, TradeLog, run_backtest, run_detailed_backtest, BASKET_SIZE, INITIAL_CAPITAL,
+    BASKET_SIZE, BacktestConfig, BacktestResult, EntryMethod, FilterPreset, INITIAL_CAPITAL,
+    MarketFilter, RotationPeriod, SelectionMethod, TradeLog, run_backtest, run_detailed_backtest,
 };
-use krx_data::{DataProvider, ParquetDataProvider, Symbol, OHLCV};
+use krx_data::{DataProvider, OHLCV, ParquetDataProvider, Symbol};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::fs;
@@ -43,13 +43,14 @@ struct SyncMetadata {
 fn load_stock_names(data_dir: &PathBuf) -> HashMap<String, String> {
     let metadata_path = data_dir.join("_sync_metadata.json");
     if let Ok(content) = fs::read_to_string(&metadata_path)
-        && let Ok(metadata) = serde_json::from_str::<SyncMetadata>(&content) {
-            return metadata
-                .symbols
-                .into_iter()
-                .map(|(k, v)| (k, v.name))
-                .collect();
-        }
+        && let Ok(metadata) = serde_json::from_str::<SyncMetadata>(&content)
+    {
+        return metadata
+            .symbols
+            .into_iter()
+            .map(|(k, v)| (k, v.name))
+            .collect();
+    }
     HashMap::new()
 }
 
@@ -88,12 +89,23 @@ fn format_stock_name(symbol: &str, stock_names: &HashMap<String, String>) -> Str
     }
 }
 
-fn print_detailed_markdown(trade_logs: &[TradeLog], strategy_name: &str, stock_names: &HashMap<String, String>) {
-    println!("\n# {} - 상세 거래 내역 ({}종목 동일비중)", strategy_name, BASKET_SIZE);
+fn print_detailed_markdown(
+    trade_logs: &[TradeLog],
+    strategy_name: &str,
+    stock_names: &HashMap<String, String>,
+) {
+    println!(
+        "\n# {} - 상세 거래 내역 ({}종목 동일비중)",
+        strategy_name, BASKET_SIZE
+    );
     println!();
-    println!("| 기간 | 종목 | 시그널(%) | 매수일 | 매수가 | 매도일 | 매도가 | 수량 | 수익률(%) | 배분자산 |");
-    println!("|:----:|:-----|----------:|:------:|-------:|:------:|-------:|-----:|----------:|---------:|");
-    
+    println!(
+        "| 기간 | 종목 | 시그널(%) | 매수일 | 매수가 | 매도일 | 매도가 | 수량 | 수익률(%) | 배분자산 |"
+    );
+    println!(
+        "|:----:|:-----|----------:|:------:|-------:|:------:|-------:|-----:|----------:|---------:|"
+    );
+
     for log in trade_logs {
         println!(
             "| {} | {} | {:>+.1}% | {} | {:>10} | {} | {:>10} | {:>6} | {:>+.2}% | {:>12} |",
@@ -111,7 +123,7 @@ fn print_detailed_markdown(trade_logs: &[TradeLog], strategy_name: &str, stock_n
     }
 
     println!();
-    
+
     if !trade_logs.is_empty() {
         let initial_capital = INITIAL_CAPITAL;
         let final_value: i64 = trade_logs
@@ -119,41 +131,75 @@ fn print_detailed_markdown(trade_logs: &[TradeLog], strategy_name: &str, stock_n
             .filter(|t| t.period_label == trade_logs.last().unwrap().period_label)
             .map(|t| t.portfolio_after)
             .sum();
-        
+
         let total_return = (final_value as f64 / initial_capital as f64 - 1.0) * 100.0;
-        
+
         println!("## 요약");
         println!();
-        println!("- **시작 자산**: {} ({}종목 × {} 동일배분)", format_krw(initial_capital), BASKET_SIZE, format_krw(initial_capital / BASKET_SIZE as i64));
+        println!(
+            "- **시작 자산**: {} ({}종목 × {} 동일배분)",
+            format_krw(initial_capital),
+            BASKET_SIZE,
+            format_krw(initial_capital / BASKET_SIZE as i64)
+        );
         println!("- **최종 자산**: {}", format_krw(final_value));
         println!("- **총 수익률**: {:>+.2}%", total_return);
         println!("- **총 거래 횟수**: {}회", trade_logs.len());
-        
+
         let wins = trade_logs.iter().filter(|t| t.return_pct > 0.0).count();
         let losses = trade_logs.iter().filter(|t| t.return_pct < 0.0).count();
         let win_rate = wins as f64 / trade_logs.len() as f64 * 100.0;
-        println!("- **승률**: {:.1}% ({}/{})", win_rate, wins, trade_logs.len());
-        
-        let avg_win = trade_logs.iter()
+        println!(
+            "- **승률**: {:.1}% ({}/{})",
+            win_rate,
+            wins,
+            trade_logs.len()
+        );
+
+        let avg_win = trade_logs
+            .iter()
             .filter(|t| t.return_pct > 0.0)
             .map(|t| t.return_pct)
-            .sum::<f64>() / wins.max(1) as f64;
-        let avg_loss = trade_logs.iter()
+            .sum::<f64>()
+            / wins.max(1) as f64;
+        let avg_loss = trade_logs
+            .iter()
             .filter(|t| t.return_pct < 0.0)
             .map(|t| t.return_pct.abs())
-            .sum::<f64>() / losses.max(1) as f64;
-        
+            .sum::<f64>()
+            / losses.max(1) as f64;
+
         println!("- **평균 수익 (승)**: {:>+.2}%", avg_win);
         println!("- **평균 손실 (패)**: {:>-.2}%", avg_loss);
-        
-        let best = trade_logs.iter().max_by(|a, b| a.return_pct.partial_cmp(&b.return_pct).unwrap()).unwrap();
-        let worst = trade_logs.iter().min_by(|a, b| a.return_pct.partial_cmp(&b.return_pct).unwrap()).unwrap();
-        println!("- **최고 수익**: {} ({}) {:>+.2}%", format_stock_name(&best.symbol, stock_names), best.period_label, best.return_pct);
-        println!("- **최대 손실**: {} ({}) {:>+.2}%", format_stock_name(&worst.symbol, stock_names), worst.period_label, worst.return_pct);
-        
-        let unique_periods: std::collections::HashSet<&String> = trade_logs.iter().map(|t| &t.period_label).collect();
+
+        let best = trade_logs
+            .iter()
+            .max_by(|a, b| a.return_pct.partial_cmp(&b.return_pct).unwrap())
+            .unwrap();
+        let worst = trade_logs
+            .iter()
+            .min_by(|a, b| a.return_pct.partial_cmp(&b.return_pct).unwrap())
+            .unwrap();
+        println!(
+            "- **최고 수익**: {} ({}) {:>+.2}%",
+            format_stock_name(&best.symbol, stock_names),
+            best.period_label,
+            best.return_pct
+        );
+        println!(
+            "- **최대 손실**: {} ({}) {:>+.2}%",
+            format_stock_name(&worst.symbol, stock_names),
+            worst.period_label,
+            worst.return_pct
+        );
+
+        let unique_periods: std::collections::HashSet<&String> =
+            trade_logs.iter().map(|t| &t.period_label).collect();
         println!("- **거래 기간 수**: {}개", unique_periods.len());
-        println!("- **기간당 평균 종목수**: {:.1}개", trade_logs.len() as f64 / unique_periods.len() as f64);
+        println!(
+            "- **기간당 평균 종목수**: {:.1}개",
+            trade_logs.len() as f64 / unique_periods.len() as f64
+        );
     }
 }
 
@@ -169,7 +215,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         MarketFilter::All
     };
-    
+
     let rotation_filter: Option<RotationPeriod> = if args.len() > 2 {
         match args[2].to_uppercase().as_str() {
             "WEEKLY" => Some(RotationPeriod::Weekly),
@@ -188,7 +234,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Loaded {} stock names from metadata", stock_names.len());
 
     let provider = ParquetDataProvider::new(&data_dir);
-    
+
     println!("\nScanning for available symbols...");
     let all_symbols = provider.list_symbols().await?;
     println!("Found {} total symbols in data/ohlcv/", all_symbols.len());
@@ -199,9 +245,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .filter(|s| market_filter.matches(s))
         .collect();
     let universe_size = universe.len();
-    println!("After {} filter: {} symbols", market_filter.name(), universe_size);
+    println!(
+        "After {} filter: {} symbols",
+        market_filter.name(),
+        universe_size
+    );
 
-    println!("\nLoading OHLCV data for {} symbols (this may take a moment)...", universe_size);
+    println!(
+        "\nLoading OHLCV data for {} symbols (this may take a moment)...",
+        universe_size
+    );
     let mut provider = ParquetDataProvider::new(&data_dir);
     let mut all_data: HashMap<String, Vec<OHLCV>> = HashMap::new();
     let mut loaded_count = 0;
@@ -211,33 +264,49 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let symbol = Symbol::new(symbol_str);
         if provider.load_symbol(&symbol).await.is_ok() {
             if let Ok(bars) = provider.get_ohlcv(&symbol, 20250701, 20251231).await
-                && !bars.is_empty() {
-                    all_data.insert(symbol_str.clone(), bars);
-                    loaded_count += 1;
-                }
+                && !bars.is_empty()
+            {
+                all_data.insert(symbol_str.clone(), bars);
+                loaded_count += 1;
+            }
         } else {
             failed_count += 1;
         }
 
         if (loaded_count + failed_count) % 500 == 0 {
-            println!("  Progress: {}/{} symbols processed...", loaded_count + failed_count, universe_size);
+            println!(
+                "  Progress: {}/{} symbols processed...",
+                loaded_count + failed_count,
+                universe_size
+            );
         }
     }
 
-    println!("\nLoaded {} symbols with valid data ({} failed/empty)", loaded_count, failed_count);
+    println!(
+        "\nLoaded {} symbols with valid data ({} failed/empty)",
+        loaded_count, failed_count
+    );
 
     let loaded_universe: Vec<String> = all_data.keys().cloned().collect();
 
     println!("\n{}", "=".repeat(100));
-    println!("  FULL UNIVERSE BACKTEST - {} {} STOCKS", loaded_universe.len(), market_filter.name());
+    println!(
+        "  FULL UNIVERSE BACKTEST - {} {} STOCKS",
+        loaded_universe.len(),
+        market_filter.name()
+    );
     println!("{}", "=".repeat(100));
     println!();
-    println!("  Test Matrix: {} filters × {} rotations × {} selections × {} entries = {} combinations",
+    println!(
+        "  Test Matrix: {} filters × {} rotations × {} selections × {} entries = {} combinations",
         FilterPreset::all().len(),
         RotationPeriod::all().len(),
         SelectionMethod::all().len(),
         EntryMethod::all().len(),
-        FilterPreset::all().len() * RotationPeriod::all().len() * SelectionMethod::all().len() * EntryMethod::all().len()
+        FilterPreset::all().len()
+            * RotationPeriod::all().len()
+            * SelectionMethod::all().len()
+            * EntryMethod::all().len()
     );
     println!();
 
@@ -279,27 +348,39 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         let weekly_best = preset_results
             .iter()
-            .filter(|r| r.rotation == RotationPeriod::Weekly && r.selection != SelectionMethod::Random)
+            .filter(|r| {
+                r.rotation == RotationPeriod::Weekly && r.selection != SelectionMethod::Random
+            })
             .max_by(|a, b| a.total_return.partial_cmp(&b.total_return).unwrap())
             .map(|r| r.total_return)
             .unwrap_or(0.0);
 
         let monthly_best = preset_results
             .iter()
-            .filter(|r| r.rotation == RotationPeriod::Monthly && r.selection != SelectionMethod::Random)
+            .filter(|r| {
+                r.rotation == RotationPeriod::Monthly && r.selection != SelectionMethod::Random
+            })
             .max_by(|a, b| a.total_return.partial_cmp(&b.total_return).unwrap())
             .map(|r| r.total_return)
             .unwrap_or(0.0);
 
         let weekly_random = preset_results
             .iter()
-            .find(|r| r.rotation == RotationPeriod::Weekly && r.selection == SelectionMethod::Random && r.entry == EntryMethod::Day1)
+            .find(|r| {
+                r.rotation == RotationPeriod::Weekly
+                    && r.selection == SelectionMethod::Random
+                    && r.entry == EntryMethod::Day1
+            })
             .map(|r| r.total_return)
             .unwrap_or(0.0);
 
         let monthly_random = preset_results
             .iter()
-            .find(|r| r.rotation == RotationPeriod::Monthly && r.selection == SelectionMethod::Random && r.entry == EntryMethod::Day1)
+            .find(|r| {
+                r.rotation == RotationPeriod::Monthly
+                    && r.selection == SelectionMethod::Random
+                    && r.entry == EntryMethod::Day1
+            })
             .map(|r| r.total_return)
             .unwrap_or(0.0);
 
@@ -356,23 +437,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .filter(|r| r.selection == SelectionMethod::Random)
         .collect();
-    let avg_random = random_results.iter().map(|r| r.total_return).sum::<f64>() / random_results.len() as f64;
+    let avg_random =
+        random_results.iter().map(|r| r.total_return).sum::<f64>() / random_results.len() as f64;
 
     let momentum_results: Vec<&BacktestResult> = all_results
         .iter()
         .filter(|r| r.selection == SelectionMethod::Momentum)
         .collect();
-    let avg_momentum = momentum_results.iter().map(|r| r.total_return).sum::<f64>() / momentum_results.len() as f64;
+    let avg_momentum = momentum_results.iter().map(|r| r.total_return).sum::<f64>()
+        / momentum_results.len() as f64;
 
     let volume_results: Vec<&BacktestResult> = all_results
         .iter()
         .filter(|r| r.selection == SelectionMethod::VolumeBreakout)
         .collect();
-    let avg_volume = volume_results.iter().map(|r| r.total_return).sum::<f64>() / volume_results.len() as f64;
+    let avg_volume =
+        volume_results.iter().map(|r| r.total_return).sum::<f64>() / volume_results.len() as f64;
 
     println!();
     println!("  BEST STRATEGY:");
-    println!("    {} {} {} {} → {:>+.2}%",
+    println!(
+        "    {} {} {} {} → {:>+.2}%",
         best_overall.filter_preset.name(),
         best_overall.rotation.name(),
         best_overall.selection.name(),
@@ -381,7 +466,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     println!();
     println!("  WORST STRATEGY:");
-    println!("    {} {} {} {} → {:>+.2}%",
+    println!(
+        "    {} {} {} {} → {:>+.2}%",
         worst_overall.filter_preset.name(),
         worst_overall.rotation.name(),
         worst_overall.selection.name(),
@@ -399,9 +485,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .filter(|r| r.selection != SelectionMethod::Random && r.total_return > avg_random)
         .count();
-    let non_random_count = all_results.iter().filter(|r| r.selection != SelectionMethod::Random).count();
+    let non_random_count = all_results
+        .iter()
+        .filter(|r| r.selection != SelectionMethod::Random)
+        .count();
 
-    println!("  Strategies beating random average: {}/{}", beats_random, non_random_count);
+    println!(
+        "  Strategies beating random average: {}/{}",
+        beats_random, non_random_count
+    );
 
     let weekly_results: Vec<&BacktestResult> = all_results
         .iter()
@@ -412,8 +504,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .filter(|r| r.rotation == RotationPeriod::Monthly)
         .collect();
 
-    let avg_weekly = weekly_results.iter().map(|r| r.total_return).sum::<f64>() / weekly_results.len() as f64;
-    let avg_monthly = monthly_results.iter().map(|r| r.total_return).sum::<f64>() / monthly_results.len() as f64;
+    let avg_weekly =
+        weekly_results.iter().map(|r| r.total_return).sum::<f64>() / weekly_results.len() as f64;
+    let avg_monthly =
+        monthly_results.iter().map(|r| r.total_return).sum::<f64>() / monthly_results.len() as f64;
 
     println!();
     println!("  WEEKLY vs MONTHLY ROTATION:");
@@ -429,8 +523,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .filter(|r| r.entry == EntryMethod::GapDown)
         .collect();
 
-    let avg_day1 = day1_results.iter().map(|r| r.total_return).sum::<f64>() / day1_results.len() as f64;
-    let avg_gapdown = gapdown_results.iter().map(|r| r.total_return).sum::<f64>() / gapdown_results.len() as f64;
+    let avg_day1 =
+        day1_results.iter().map(|r| r.total_return).sum::<f64>() / day1_results.len() as f64;
+    let avg_gapdown =
+        gapdown_results.iter().map(|r| r.total_return).sum::<f64>() / gapdown_results.len() as f64;
 
     println!();
     println!("  DAY1 vs GAPDOWN ENTRY:");
@@ -473,21 +569,39 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .count() as f64;
 
     println!("  FILTER PRESET PERFORMANCE:");
-    println!("    Conservative (high liquidity): {:>+.2}%", conservative_avg);
+    println!(
+        "    Conservative (high liquidity): {:>+.2}%",
+        conservative_avg
+    );
     println!("    Moderate (balanced):           {:>+.2}%", moderate_avg);
-    println!("    Aggressive (max universe):     {:>+.2}%", aggressive_avg);
+    println!(
+        "    Aggressive (max universe):     {:>+.2}%",
+        aggressive_avg
+    );
     println!();
 
     if avg_momentum > avg_random {
-        println!("  ✓ Momentum selection adds {:>+.2}% alpha over random", avg_momentum - avg_random);
+        println!(
+            "  ✓ Momentum selection adds {:>+.2}% alpha over random",
+            avg_momentum - avg_random
+        );
     } else {
-        println!("  ✗ Momentum selection underperforms random by {:.2}%", avg_random - avg_momentum);
+        println!(
+            "  ✗ Momentum selection underperforms random by {:.2}%",
+            avg_random - avg_momentum
+        );
     }
 
     if avg_volume > avg_random {
-        println!("  ✓ Volume breakout adds {:>+.2}% alpha over random", avg_volume - avg_random);
+        println!(
+            "  ✓ Volume breakout adds {:>+.2}% alpha over random",
+            avg_volume - avg_random
+        );
     } else {
-        println!("  ✗ Volume breakout underperforms random by {:.2}%", avg_random - avg_volume);
+        println!(
+            "  ✗ Volume breakout underperforms random by {:.2}%",
+            avg_random - avg_volume
+        );
     }
 
     println!();
@@ -503,8 +617,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(|r| r.avg_stocks_passed)
         .unwrap_or(0.0);
 
-    println!("    Conservative filter: ~{:.0} stocks/period", conservative_stocks);
-    println!("    Aggressive filter:   ~{:.0} stocks/period", aggressive_stocks);
+    println!(
+        "    Conservative filter: ~{:.0} stocks/period",
+        conservative_stocks
+    );
+    println!(
+        "    Aggressive filter:   ~{:.0} stocks/period",
+        aggressive_stocks
+    );
 
     println!("\n{}", "=".repeat(100));
 
@@ -514,7 +634,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("{}", "=".repeat(100));
 
     let filtered_results: Vec<&BacktestResult> = if let Some(rot) = rotation_filter {
-        sorted_results.iter().filter(|r| r.rotation == rot).collect()
+        sorted_results
+            .iter()
+            .filter(|r| r.rotation == rot)
+            .collect()
     } else {
         sorted_results.iter().collect()
     };
@@ -536,7 +659,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             best.selection.name(),
             best.entry.name()
         );
-        
+
         print_detailed_markdown(&trade_logs, &strategy_name, &stock_names);
     }
 
@@ -547,8 +670,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
     use krx_backtest_core::strategy::{
-        calculate_costs, calculate_momentum, calculate_volume_breakout, get_entry_day,
-        generate_monthly_periods, generate_weekly_periods, StockFilter,
+        StockFilter, calculate_costs, calculate_momentum, calculate_volume_breakout,
+        generate_monthly_periods, generate_weekly_periods, get_entry_day,
     };
 
     #[test]

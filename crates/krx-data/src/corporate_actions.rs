@@ -472,10 +472,18 @@ impl CorporateAction {
 impl fmt::Display for CorporateAction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CorporateAction::Split { symbol, date, ratio } => {
+            CorporateAction::Split {
+                symbol,
+                date,
+                ratio,
+            } => {
                 write!(f, "{}: {} {}:1 split", date, symbol, ratio)
             }
-            CorporateAction::ReverseSplit { symbol, date, ratio } => {
+            CorporateAction::ReverseSplit {
+                symbol,
+                date,
+                ratio,
+            } => {
                 write!(f, "{}: {} {}:1 reverse split", date, symbol, ratio)
             }
             CorporateAction::CashDividend {
@@ -490,7 +498,11 @@ impl fmt::Display for CorporateAction {
                     ex_date, symbol, amount_per_share
                 )
             }
-            CorporateAction::StockDividend { symbol, date, ratio } => {
+            CorporateAction::StockDividend {
+                symbol,
+                date,
+                ratio,
+            } => {
                 write!(f, "{}: {} {}% stock dividend", date, symbol, ratio * 100.0)
             }
             CorporateAction::RightsOffering {
@@ -622,9 +634,7 @@ impl fmt::Display for CorporateAction {
 /// let factors = compute_adjustment_factors(&[]);
 /// assert!(factors.is_empty());
 /// ```
-pub fn compute_adjustment_factors(
-    actions: &[CorporateAction],
-) -> HashMap<Symbol, Vec<(i32, f64)>> {
+pub fn compute_adjustment_factors(actions: &[CorporateAction]) -> HashMap<Symbol, Vec<(i32, f64)>> {
     // Step 1: Group actions by symbol
     let mut by_symbol: HashMap<Symbol, Vec<&CorporateAction>> = HashMap::new();
 
@@ -1190,8 +1200,8 @@ mod tests {
     fn test_apply_adjustment_factor_multiple_actions() {
         // Samsung: split on 2018-05-04, stock dividend on 2020-01-01
         let factors = vec![
-            (20200101, 0.909090909),     // stock dividend
-            (20180504, 0.01818181818),   // cumulative with split
+            (20200101, 0.909090909),   // stock dividend
+            (20180504, 0.01818181818), // cumulative with split
         ];
 
         // Price before both: adjust by cumulative factor
@@ -1228,9 +1238,11 @@ mod tests {
                 .to_string()
                 .contains("Regulatory")
         );
-        assert!(DelistReason::Other("test".to_string())
-            .to_string()
-            .contains("test"));
+        assert!(
+            DelistReason::Other("test".to_string())
+                .to_string()
+                .contains("test")
+        );
     }
 
     #[test]

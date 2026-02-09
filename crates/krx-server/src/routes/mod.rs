@@ -2,8 +2,8 @@ pub mod backtest;
 pub mod stocks;
 pub mod strategies;
 
-use axum::Router;
 use crate::state::AppState;
+use axum::Router;
 
 pub fn create_router() -> Router<AppState> {
     Router::new()

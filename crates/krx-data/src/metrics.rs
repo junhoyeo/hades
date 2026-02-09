@@ -3,8 +3,8 @@
 //! Calculates market cap rank, average trading value, and listing age
 //! for use in advanced stock filtering.
 
-use crate::ohlcv::OHLCV;
 use crate::StockMetrics;
+use crate::ohlcv::OHLCV;
 
 /// Calculate N-day average trading value from OHLCV data
 ///
@@ -47,10 +47,7 @@ pub fn calculate_avg_trading_value(bars: &[OHLCV], days: usize) -> Option<i64> {
         return None;
     }
 
-    let total_value: i64 = recent_bars
-        .iter()
-        .map(|bar| bar.close * bar.volume)
-        .sum();
+    let total_value: i64 = recent_bars.iter().map(|bar| bar.close * bar.volume).sum();
 
     Some(total_value / recent_bars.len() as i64)
 }
@@ -186,11 +183,11 @@ pub fn calculate_market_cap_ranks(mut stocks: Vec<StockMetrics>) -> Vec<StockMet
 pub fn build_stock_metrics(symbol: &str, bars: &[OHLCV], _reference_date: i32) -> StockMetrics {
     StockMetrics {
         symbol: symbol.to_string(),
-        market_cap: None,              // Requires external data
-        shares_outstanding: None,      // Requires external data
+        market_cap: None,         // Requires external data
+        shares_outstanding: None, // Requires external data
         avg_trading_value_20d: calculate_avg_trading_value(bars, 20),
         listing_date: bars.iter().map(|b| b.date).min(),
-        market_cap_rank: None,         // Set after ranking all stocks
+        market_cap_rank: None, // Set after ranking all stocks
     }
 }
 
@@ -209,9 +206,9 @@ mod tests {
     #[test]
     fn test_avg_trading_value_basic() {
         let bars = vec![
-            make_bar(20241201, 10000, 1000),  // 10M
-            make_bar(20241202, 10000, 2000),  // 20M
-            make_bar(20241203, 10000, 3000),  // 30M
+            make_bar(20241201, 10000, 1000), // 10M
+            make_bar(20241202, 10000, 2000), // 20M
+            make_bar(20241203, 10000, 3000), // 30M
         ];
 
         let avg = calculate_avg_trading_value(&bars, 20).unwrap();
@@ -236,9 +233,9 @@ mod tests {
     fn test_avg_trading_value_limited_days() {
         // Only take last 2 days
         let bars = vec![
-            make_bar(20241201, 10000, 1000),  // 10M - should be excluded
-            make_bar(20241202, 10000, 2000),  // 20M - included
-            make_bar(20241203, 10000, 3000),  // 30M - included
+            make_bar(20241201, 10000, 1000), // 10M - should be excluded
+            make_bar(20241202, 10000, 2000), // 20M - included
+            make_bar(20241203, 10000, 3000), // 30M - included
         ];
 
         let avg = calculate_avg_trading_value(&bars, 2).unwrap();
@@ -248,8 +245,8 @@ mod tests {
     #[test]
     fn test_avg_trading_value_more_days_than_bars() {
         let bars = vec![
-            make_bar(20241201, 10000, 1000),  // 10M
-            make_bar(20241202, 10000, 2000),  // 20M
+            make_bar(20241201, 10000, 1000), // 10M
+            make_bar(20241202, 10000, 2000), // 20M
         ];
 
         let avg = calculate_avg_trading_value(&bars, 100).unwrap();
@@ -298,7 +295,7 @@ mod tests {
         // Should find minimum date even if unsorted
         let bars = vec![
             make_bar(20240601, 10000, 1000),
-            make_bar(20230101, 10000, 1000),  // Earlier date
+            make_bar(20230101, 10000, 1000), // Earlier date
             make_bar(20240301, 10000, 1000),
         ];
 

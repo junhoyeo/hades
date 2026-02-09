@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::env;
 use std::path::PathBuf;
 
-use krx_data::{DataProvider, ParquetDataProvider, Symbol, OHLCV};
+use krx_data::{DataProvider, OHLCV, ParquetDataProvider, Symbol};
 
 const COMMISSION_RATE: f64 = 0.0005;
 const TAX_RATE: f64 = 0.0015;
@@ -49,7 +49,11 @@ struct MonthResult {
 fn get_data_dir() -> PathBuf {
     let crate_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let data_dir = crate_root.join("../../data/ohlcv");
-    if data_dir.exists() { data_dir } else { PathBuf::from("./data/ohlcv") }
+    if data_dir.exists() {
+        data_dir
+    } else {
+        PathBuf::from("./data/ohlcv")
+    }
 }
 
 fn calculate_commission(notional: i64) -> i64 {
@@ -95,25 +99,25 @@ fn get_high_beta_periods() -> Vec<RotationPeriod> {
     vec![
         RotationPeriod {
             symbol: "222800".to_string(),
-            name: "심텍".to_string(),  // Keep - already small cap
+            name: "심텍".to_string(), // Keep - already small cap
             start_date: 20250901,
             end_date: 20250930,
         },
         RotationPeriod {
             symbol: "240810".to_string(),
-            name: "원익IPS".to_string(),  // Semiconductor equipment (higher beta)
+            name: "원익IPS".to_string(), // Semiconductor equipment (higher beta)
             start_date: 20251001,
             end_date: 20251031,
         },
         RotationPeriod {
             symbol: "141080".to_string(),
-            name: "레고켐바이오".to_string(),  // Biotech research
+            name: "레고켐바이오".to_string(), // Biotech research
             start_date: 20251101,
             end_date: 20251130,
         },
         RotationPeriod {
             symbol: "277810".to_string(),
-            name: "레인보우로보틱스".to_string(),  // Pure robotics (higher beta)
+            name: "레인보우로보틱스".to_string(), // Pure robotics (higher beta)
             start_date: 20251201,
             end_date: 20251229,
         },
@@ -125,25 +129,25 @@ fn get_alternative2_periods() -> Vec<RotationPeriod> {
     vec![
         RotationPeriod {
             symbol: "042700".to_string(),
-            name: "한미반도체".to_string(),  // Semiconductor equipment
+            name: "한미반도체".to_string(), // Semiconductor equipment
             start_date: 20250901,
             end_date: 20250930,
         },
         RotationPeriod {
             symbol: "319660".to_string(),
-            name: "PSK".to_string(),  // Semiconductor equipment
+            name: "PSK".to_string(), // Semiconductor equipment
             start_date: 20251001,
             end_date: 20251031,
         },
         RotationPeriod {
             symbol: "215600".to_string(),
-            name: "신라젠".to_string(),  // Biotech (high volatility)
+            name: "신라젠".to_string(), // Biotech (high volatility)
             start_date: 20251101,
             end_date: 20251130,
         },
         RotationPeriod {
             symbol: "454910".to_string(),
-            name: "두산로보틱스".to_string(),  // Robotics
+            name: "두산로보틱스".to_string(), // Robotics
             start_date: 20251201,
             end_date: 20251229,
         },
@@ -244,9 +248,12 @@ async fn run_strategy(
     for period in periods {
         let symbol = Symbol::new(&period.symbol);
         if provider.load_symbol(&symbol).await.is_ok()
-            && let Ok(bars) = provider.get_ohlcv(&symbol, period.start_date, period.end_date).await {
-                symbol_data.insert(period.symbol.clone(), bars);
-            }
+            && let Ok(bars) = provider
+                .get_ohlcv(&symbol, period.start_date, period.end_date)
+                .await
+        {
+            symbol_data.insert(period.symbol.clone(), bars);
+        }
     }
 
     println!("\n{}", "=".repeat(90));
@@ -276,7 +283,9 @@ async fn run_strategy(
                 "| {:^8} | {:^14} | {:^10} | {:^10} | {:^12} | {:^12} | {:^8} |",
                 get_month(&result.period),
                 &result.period.name,
-                "SKIP", "-", "-",
+                "SKIP",
+                "-",
+                "-",
                 format_value(result.portfolio_value_after),
                 "-"
             );
@@ -295,7 +304,10 @@ async fn run_strategy(
     }
     println!("{:-<90}", "");
 
-    let final_value = results.last().map(|r| r.portfolio_value_after).unwrap_or(INITIAL_CAPITAL);
+    let final_value = results
+        .last()
+        .map(|r| r.portfolio_value_after)
+        .unwrap_or(INITIAL_CAPITAL);
     let total_return = (final_value as f64 / INITIAL_CAPITAL as f64 - 1.0) * 100.0;
 
     println!("\n  Initial: {} KRW", format_num(INITIAL_CAPITAL));
@@ -316,13 +328,20 @@ fn get_month(period: &RotationPeriod) -> &str {
 }
 
 fn format_price(n: i64) -> String {
-    if n >= 1_000 { format!("{:.1}K", n as f64 / 1000.0) } else { n.to_string() }
+    if n >= 1_000 {
+        format!("{:.1}K", n as f64 / 1000.0)
+    } else {
+        n.to_string()
+    }
 }
 
 fn format_pnl(n: i64) -> String {
     let prefix = if n >= 0 { "+" } else { "" };
-    if n.abs() >= 1_000_000 { format!("{}{:.1}M", prefix, n as f64 / 1_000_000.0) }
-    else { format!("{}{:.1}K", prefix, n as f64 / 1_000.0) }
+    if n.abs() >= 1_000_000 {
+        format!("{}{:.1}M", prefix, n as f64 / 1_000_000.0)
+    } else {
+        format!("{}{:.1}K", prefix, n as f64 / 1_000.0)
+    }
 }
 
 fn format_value(n: i64) -> String {
@@ -333,7 +352,9 @@ fn format_num(n: i64) -> String {
     let s = n.abs().to_string();
     let mut result = String::new();
     for (i, c) in s.chars().rev().enumerate() {
-        if i > 0 && i % 3 == 0 { result.push(','); }
+        if i > 0 && i % 3 == 0 {
+            result.push(',');
+        }
         result.push(c);
     }
     result.chars().rev().collect()
@@ -346,23 +367,61 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut provider = ParquetDataProvider::new(&data_dir);
 
-    let baseline = run_strategy(&mut provider, &get_baseline_periods(), "BASELINE (Original)").await;
-    let high_beta = run_strategy(&mut provider, &get_high_beta_periods(), "HIGH-BETA Alternative 1").await;
-    let alt2 = run_strategy(&mut provider, &get_alternative2_periods(), "HIGH-BETA Alternative 2").await;
+    let baseline = run_strategy(
+        &mut provider,
+        &get_baseline_periods(),
+        "BASELINE (Original)",
+    )
+    .await;
+    let high_beta = run_strategy(
+        &mut provider,
+        &get_high_beta_periods(),
+        "HIGH-BETA Alternative 1",
+    )
+    .await;
+    let alt2 = run_strategy(
+        &mut provider,
+        &get_alternative2_periods(),
+        "HIGH-BETA Alternative 2",
+    )
+    .await;
 
     println!("\n{}", "=".repeat(90));
     println!("  STRATEGY COMPARISON");
     println!("{}", "=".repeat(90));
-    
-    let baseline_return = (baseline.last().unwrap().portfolio_value_after as f64 / INITIAL_CAPITAL as f64 - 1.0) * 100.0;
-    let high_beta_return = (high_beta.last().unwrap().portfolio_value_after as f64 / INITIAL_CAPITAL as f64 - 1.0) * 100.0;
-    let alt2_return = (alt2.last().unwrap().portfolio_value_after as f64 / INITIAL_CAPITAL as f64 - 1.0) * 100.0;
 
-    println!("\n  | {:^30} | {:^15} | {:^15} |", "Strategy", "Final Value", "Total Return");
+    let baseline_return =
+        (baseline.last().unwrap().portfolio_value_after as f64 / INITIAL_CAPITAL as f64 - 1.0)
+            * 100.0;
+    let high_beta_return =
+        (high_beta.last().unwrap().portfolio_value_after as f64 / INITIAL_CAPITAL as f64 - 1.0)
+            * 100.0;
+    let alt2_return =
+        (alt2.last().unwrap().portfolio_value_after as f64 / INITIAL_CAPITAL as f64 - 1.0) * 100.0;
+
+    println!(
+        "\n  | {:^30} | {:^15} | {:^15} |",
+        "Strategy", "Final Value", "Total Return"
+    );
     println!("  {:-<68}", "");
-    println!("  | {:^30} | {:>13}M | {:>13.2}% |", "Baseline (Original)", baseline.last().unwrap().portfolio_value_after as f64 / 1_000_000.0, baseline_return);
-    println!("  | {:^30} | {:>13}M | {:>13.2}% |", "High-Beta Alt 1", high_beta.last().unwrap().portfolio_value_after as f64 / 1_000_000.0, high_beta_return);
-    println!("  | {:^30} | {:>13}M | {:>13.2}% |", "High-Beta Alt 2", alt2.last().unwrap().portfolio_value_after as f64 / 1_000_000.0, alt2_return);
+    println!(
+        "  | {:^30} | {:>13}M | {:>13.2}% |",
+        "Baseline (Original)",
+        baseline.last().unwrap().portfolio_value_after as f64 / 1_000_000.0,
+        baseline_return
+    );
+    println!(
+        "  | {:^30} | {:>13}M | {:>13.2}% |",
+        "High-Beta Alt 1",
+        high_beta.last().unwrap().portfolio_value_after as f64 / 1_000_000.0,
+        high_beta_return
+    );
+    println!(
+        "  | {:^30} | {:>13}M | {:>13.2}% |",
+        "High-Beta Alt 2",
+        alt2.last().unwrap().portfolio_value_after as f64 / 1_000_000.0,
+        alt2_return
+    );
     println!("  {:-<68}", "");
 
     let best = if baseline_return >= high_beta_return && baseline_return >= alt2_return {

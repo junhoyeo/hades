@@ -212,14 +212,8 @@ mod tests {
         let quotes = QuotesResult {
             close: Decimal::new(15025, 2),
             close_krw: 195325,
-            offer_prices: vec![
-                Decimal::new(15030, 2),
-                Decimal::new(15035, 2),
-            ],
-            bid_prices: vec![
-                Decimal::new(15020, 2),
-                Decimal::new(15015, 2),
-            ],
+            offer_prices: vec![Decimal::new(15030, 2), Decimal::new(15035, 2)],
+            bid_prices: vec![Decimal::new(15020, 2), Decimal::new(15015, 2)],
             offer_volumes: vec![100, 200],
             bid_volumes: vec![120, 180],
             offer_prices_krw: vec![195390, 195455],

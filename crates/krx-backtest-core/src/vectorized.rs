@@ -299,7 +299,11 @@ impl fmt::Display for VectorizedBacktestResult {
         writeln!(f, "═══════════════════════════════════════════")?;
         writeln!(f)?;
         writeln!(f, "📈 Returns")?;
-        writeln!(f, "   Total Return:    {:>+10.2}%", self.total_return_percent())?;
+        writeln!(
+            f,
+            "   Total Return:    {:>+10.2}%",
+            self.total_return_percent()
+        )?;
         writeln!(f)?;
         writeln!(f, "📊 Risk-Adjusted")?;
         writeln!(f, "   Sharpe Ratio:    {:>10.2}", self.sharpe_ratio)?;
@@ -307,7 +311,11 @@ impl fmt::Display for VectorizedBacktestResult {
         writeln!(f, "   Calmar Ratio:    {:>10.2}", self.calmar_ratio)?;
         writeln!(f)?;
         writeln!(f, "📉 Risk")?;
-        writeln!(f, "   Max Drawdown:    {:>10.2}%", self.max_drawdown_percent())?;
+        writeln!(
+            f,
+            "   Max Drawdown:    {:>10.2}%",
+            self.max_drawdown_percent()
+        )?;
         writeln!(f)?;
         writeln!(f, "🎯 Trading")?;
         writeln!(f, "   Trades:          {:>10}", self.num_trades)?;
@@ -951,10 +959,8 @@ mod tests {
 
     #[test]
     fn test_py_new() {
-        let result = VectorizedBacktestResult::py_new(
-            0.25, 1.5, 2.0, -0.15, 1.67, 0.55, 1.8, 42
-        );
-        
+        let result = VectorizedBacktestResult::py_new(0.25, 1.5, 2.0, -0.15, 1.67, 0.55, 1.8, 42);
+
         assert!((result.total_return - 0.25).abs() < 1e-10);
         assert!((result.sharpe_ratio - 1.5).abs() < 1e-10);
         assert!((result.sortino_ratio - 2.0).abs() < 1e-10);
@@ -967,10 +973,8 @@ mod tests {
 
     #[test]
     fn test_py_new_defaults() {
-        let result = VectorizedBacktestResult::py_new(
-            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0
-        );
-        
+        let result = VectorizedBacktestResult::py_new(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0);
+
         assert_eq!(result.total_return, 0.0);
         assert_eq!(result.num_trades, 0);
     }
@@ -1150,7 +1154,10 @@ mod tests {
         //   cash after = 96,000
         // Gross profit = 20,000, gross loss = 24,000
         // Profit factor = 20000 / 24000 = 0.833...
-        assert!(result.profit_factor < 1.0, "Profit factor should be < 1 due to larger loss");
+        assert!(
+            result.profit_factor < 1.0,
+            "Profit factor should be < 1 due to larger loss"
+        );
     }
 
     #[test]
@@ -1348,7 +1355,11 @@ mod tests {
 
         assert_eq!(parallel_results.len(), sequential_results.len());
 
-        for (i, (par, seq)) in parallel_results.iter().zip(sequential_results.iter()).enumerate() {
+        for (i, (par, seq)) in parallel_results
+            .iter()
+            .zip(sequential_results.iter())
+            .enumerate()
+        {
             assert!(
                 (par.total_return - seq.total_return).abs() < 1e-10,
                 "Signal {}: total_return mismatch: par={}, seq={}",
@@ -1381,7 +1392,11 @@ mod tests {
                 "Signal {}: win_rate mismatch",
                 i
             );
-            assert_eq!(par.num_trades, seq.num_trades, "Signal {}: num_trades mismatch", i);
+            assert_eq!(
+                par.num_trades, seq.num_trades,
+                "Signal {}: num_trades mismatch",
+                i
+            );
         }
     }
 
@@ -1415,13 +1430,21 @@ mod tests {
         assert_eq!(parallel_results.len(), 100);
         assert_eq!(sequential_results.len(), 100);
 
-        for (i, (par, seq)) in parallel_results.iter().zip(sequential_results.iter()).enumerate() {
+        for (i, (par, seq)) in parallel_results
+            .iter()
+            .zip(sequential_results.iter())
+            .enumerate()
+        {
             assert!(
                 (par.total_return - seq.total_return).abs() < 1e-9,
                 "Signal {}: results don't match",
                 i
             );
-            assert_eq!(par.num_trades, seq.num_trades, "Signal {}: trade count mismatch", i);
+            assert_eq!(
+                par.num_trades, seq.num_trades,
+                "Signal {}: trade count mismatch",
+                i
+            );
         }
     }
 
@@ -1431,7 +1454,10 @@ mod tests {
 
         let signals_batch: Vec<Vec<f64>> = (0..10)
             .map(|i| {
-                prices.iter().map(|_| if i % 2 == 0 { 1.0 } else { 0.0 }).collect()
+                prices
+                    .iter()
+                    .map(|_| if i % 2 == 0 { 1.0 } else { 0.0 })
+                    .collect()
             })
             .collect();
 

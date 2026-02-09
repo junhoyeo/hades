@@ -162,10 +162,7 @@ mod tests {
         let err = VizError::InvalidData {
             message: "negative prices not allowed".to_string(),
         };
-        assert_eq!(
-            err.to_string(),
-            "Invalid data: negative prices not allowed"
-        );
+        assert_eq!(err.to_string(), "Invalid data: negative prices not allowed");
 
         // Test EmptyData display
         let err = VizError::EmptyData;

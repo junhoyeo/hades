@@ -459,7 +459,11 @@ impl BacktestMetrics {
 
         // Filter out NaN and zero returns for trade counting
         let valid_returns: Vec<f64> = returns.iter().filter(|r| !r.is_nan()).copied().collect();
-        let non_zero_returns: Vec<f64> = valid_returns.iter().filter(|&&r| r != 0.0).copied().collect();
+        let non_zero_returns: Vec<f64> = valid_returns
+            .iter()
+            .filter(|&&r| r != 0.0)
+            .copied()
+            .collect();
 
         // Total return: (1 + r1) * (1 + r2) * ... - 1
         let total_return = valid_returns.iter().fold(1.0, |acc, r| acc * (1.0 + r)) - 1.0;
@@ -500,7 +504,11 @@ impl BacktestMetrics {
 
         // Profit factor: sum of gains / |sum of losses|
         let gains: f64 = non_zero_returns.iter().filter(|&&r| r > 0.0).sum();
-        let losses: f64 = non_zero_returns.iter().filter(|&&r| r < 0.0).sum::<f64>().abs();
+        let losses: f64 = non_zero_returns
+            .iter()
+            .filter(|&&r| r < 0.0)
+            .sum::<f64>()
+            .abs();
         let profit_factor = if losses > 0.0 { gains / losses } else { 0.0 };
 
         // Average trade return
@@ -536,9 +544,17 @@ impl fmt::Display for BacktestMetrics {
         writeln!(f, "═══════════════════════════════════════════")?;
         writeln!(f)?;
         writeln!(f, "📈 Returns")?;
-        writeln!(f, "   Total Return:    {:>+10.2}%", self.total_return_percent())?;
+        writeln!(
+            f,
+            "   Total Return:    {:>+10.2}%",
+            self.total_return_percent()
+        )?;
         writeln!(f, "   CAGR:            {:>+10.2}%", self.cagr_percent())?;
-        writeln!(f, "   Avg Trade:       {:>+10.4}%", self.avg_trade_return * 100.0)?;
+        writeln!(
+            f,
+            "   Avg Trade:       {:>+10.4}%",
+            self.avg_trade_return * 100.0
+        )?;
         writeln!(f)?;
         writeln!(f, "📊 Risk-Adjusted")?;
         writeln!(f, "   Sharpe Ratio:    {:>10.2}", self.sharpe_ratio)?;
@@ -546,7 +562,11 @@ impl fmt::Display for BacktestMetrics {
         writeln!(f, "   Calmar Ratio:    {:>10.2}", self.calmar_ratio)?;
         writeln!(f)?;
         writeln!(f, "📉 Risk")?;
-        writeln!(f, "   Max Drawdown:    {:>10.2}%", self.max_drawdown_percent())?;
+        writeln!(
+            f,
+            "   Max Drawdown:    {:>10.2}%",
+            self.max_drawdown_percent()
+        )?;
         writeln!(f)?;
         writeln!(f, "🎯 Trading")?;
         writeln!(f, "   Trades:          {:>10}", self.num_trades)?;
@@ -609,7 +629,7 @@ pub fn compute_returns(equity_curve: &[f64]) -> Vec<f64> {
     if equity_curve.len() < 2 {
         return vec![];
     }
-    
+
     equity_curve
         .windows(2)
         .map(|w| {
@@ -665,26 +685,27 @@ pub fn calculate_sharpe_ratio(returns: &[f64], risk_free_rate: f64, periods_per_
     if valid_returns.is_empty() {
         return 0.0;
     }
-    
+
     let mean_return: f64 = valid_returns.iter().sum::<f64>() / valid_returns.len() as f64;
-    
+
     // Calculate standard deviation
     let variance: f64 = valid_returns
         .iter()
         .map(|r| (r - mean_return).powi(2))
-        .sum::<f64>() / valid_returns.len() as f64;
+        .sum::<f64>()
+        / valid_returns.len() as f64;
     let std_dev = variance.sqrt();
-    
+
     // Handle zero standard deviation
     if std_dev == 0.0 {
         return 0.0;
     }
-    
+
     // Annualize
     let periods = periods_per_year as f64;
     let annualized_return = mean_return * periods;
     let annualized_std = std_dev * periods.sqrt();
-    
+
     (annualized_return - risk_free_rate) / annualized_std
 }
 
@@ -759,11 +780,7 @@ pub fn calculate_sharpe_ratio(returns: &[f64], risk_free_rate: f64, periods_per_
 /// assert!(sharpe > 0.0);
 /// ```
 #[inline]
-pub fn compute_sharpe_ratio(
-    returns: &[f64],
-    risk_free_rate: f64,
-    annualization_days: u32,
-) -> f64 {
+pub fn compute_sharpe_ratio(returns: &[f64], risk_free_rate: f64, annualization_days: u32) -> f64 {
     // Edge case: empty returns
     if returns.is_empty() {
         return 0.0;
@@ -877,11 +894,7 @@ pub fn calculate_sortino_ratio(returns: &[f64], risk_free_rate: f64, periods_per
     let mean_return = returns.iter().sum::<f64>() / n;
 
     // Collect downside returns (returns below the daily risk-free rate)
-    let downside_returns: Vec<f64> = returns
-        .iter()
-        .filter(|&&r| r < daily_rf)
-        .copied()
-        .collect();
+    let downside_returns: Vec<f64> = returns.iter().filter(|&&r| r < daily_rf).copied().collect();
 
     // Edge case: no downside returns (all returns >= daily_rf)
     if downside_returns.is_empty() {
@@ -1069,12 +1082,21 @@ mod tests {
         // Test case from spec: [100, 110, 105] → [0.10, -0.0454...]
         let equity = vec![100.0, 110.0, 105.0];
         let returns = compute_returns(&equity);
-        
+
         assert_eq!(returns.len(), 2);
-        assert!((returns[0] - 0.10).abs() < 1e-10, "Expected 0.10, got {}", returns[0]);
+        assert!(
+            (returns[0] - 0.10).abs() < 1e-10,
+            "Expected 0.10, got {}",
+            returns[0]
+        );
         // 105 - 110 = -5, -5/110 = -0.045454545...
         let expected_second = -5.0 / 110.0;
-        assert!((returns[1] - expected_second).abs() < 1e-10, "Expected {}, got {}", expected_second, returns[1]);
+        assert!(
+            (returns[1] - expected_second).abs() < 1e-10,
+            "Expected {}, got {}",
+            expected_second,
+            returns[1]
+        );
     }
 
     #[test]
@@ -1093,7 +1115,7 @@ mod tests {
     fn test_compute_returns_two_values() {
         let equity = vec![100.0, 120.0];
         let returns = compute_returns(&equity);
-        
+
         assert_eq!(returns.len(), 1);
         assert!((returns[0] - 0.20).abs() < 1e-10);
     }
@@ -1103,7 +1125,7 @@ mod tests {
         // If equity[i] == 0, the return should be NaN
         let equity = vec![0.0, 100.0, 110.0];
         let returns = compute_returns(&equity);
-        
+
         assert_eq!(returns.len(), 2);
         assert!(returns[0].is_nan(), "Division by zero should produce NaN");
         assert!((returns[1] - 0.10).abs() < 1e-10);
@@ -1114,7 +1136,7 @@ mod tests {
         // Declining equity curve
         let equity = vec![100.0, 90.0, 81.0];
         let returns = compute_returns(&equity);
-        
+
         assert_eq!(returns.len(), 2);
         assert!((returns[0] - (-0.10)).abs() < 1e-10); // -10%
         assert!((returns[1] - (-0.10)).abs() < 1e-10); // -10%
@@ -1125,7 +1147,7 @@ mod tests {
         // No change in equity
         let equity = vec![100.0, 100.0, 100.0, 100.0];
         let returns = compute_returns(&equity);
-        
+
         assert_eq!(returns.len(), 3);
         for r in &returns {
             assert!((r - 0.0).abs() < 1e-10);
@@ -1137,7 +1159,7 @@ mod tests {
         // Typical backtesting scenario: ~250 trading days
         let equity: Vec<f64> = (0..252).map(|i| 100.0 * (1.0 + 0.001 * i as f64)).collect();
         let returns = compute_returns(&equity);
-        
+
         assert_eq!(returns.len(), 251);
         // All returns should be small positive values
         for r in &returns {
@@ -1175,7 +1197,10 @@ mod tests {
         // Returns below risk-free rate
         let returns = vec![0.0001, 0.0002, -0.0001, 0.0001];
         let sharpe = calculate_sharpe_ratio(&returns, 0.03, 252);
-        assert!(sharpe < 0.0, "Returns below risk-free should give negative Sharpe");
+        assert!(
+            sharpe < 0.0,
+            "Returns below risk-free should give negative Sharpe"
+        );
     }
 
     #[test]
@@ -1193,7 +1218,10 @@ mod tests {
     fn test_compute_sharpe_ratio_positive_returns() {
         let returns = vec![0.01, 0.02, -0.005, 0.015, 0.005];
         let sharpe = compute_sharpe_ratio(&returns, 0.03, 252);
-        assert!(sharpe > 0.0, "Positive excess returns should give positive Sharpe");
+        assert!(
+            sharpe > 0.0,
+            "Positive excess returns should give positive Sharpe"
+        );
     }
 
     #[test]
@@ -1206,7 +1234,10 @@ mod tests {
     fn test_compute_sharpe_ratio_zero_std_dev() {
         let returns = vec![0.01, 0.01, 0.01, 0.01];
         let sharpe = compute_sharpe_ratio(&returns, 0.03, 252);
-        assert_eq!(sharpe, 0.0, "Constant returns (zero std dev) should return 0.0");
+        assert_eq!(
+            sharpe, 0.0,
+            "Constant returns (zero std dev) should return 0.0"
+        );
     }
 
     #[test]
@@ -1215,28 +1246,31 @@ mod tests {
         // std_dev = 0.0 for constant returns, but let's use varying returns
         let returns = vec![0.01, 0.02, 0.00, 0.01, 0.01]; // mean = 0.01
         let sharpe = compute_sharpe_ratio(&returns, 0.0, 252); // no risk-free rate
-        
+
         // mean = 0.01, daily_rf = 0
         // excess_return = 0.01
         // Calculate expected std_dev manually
         let mean = 0.01;
-        let variance: f64 = returns.iter()
-            .map(|r| (r - mean).powi(2))
-            .sum::<f64>() / returns.len() as f64;
+        let variance: f64 =
+            returns.iter().map(|r| (r - mean).powi(2)).sum::<f64>() / returns.len() as f64;
         let std_dev = variance.sqrt();
         let expected_sharpe = 0.01 / std_dev * (252.0_f64).sqrt();
-        
-        assert!((sharpe - expected_sharpe).abs() < 1e-10, 
-            "Expected {}, got {}", expected_sharpe, sharpe);
+
+        assert!(
+            (sharpe - expected_sharpe).abs() < 1e-10,
+            "Expected {}, got {}",
+            expected_sharpe,
+            sharpe
+        );
     }
 
     #[test]
     fn test_compute_sharpe_ratio_with_korean_defaults() {
         let returns = vec![0.01, 0.02, -0.005, 0.015, 0.005];
         let sharpe = compute_sharpe_ratio(
-            &returns, 
-            DEFAULT_RISK_FREE_RATE_KOREA, 
-            KOREAN_TRADING_DAYS_PER_YEAR
+            &returns,
+            DEFAULT_RISK_FREE_RATE_KOREA,
+            KOREAN_TRADING_DAYS_PER_YEAR,
         );
         assert!(sharpe > 0.0, "Should work with Korean market defaults");
     }
@@ -1246,7 +1280,10 @@ mod tests {
         // Very small returns that are below the risk-free rate
         let returns = vec![0.00001, 0.00002, 0.00001, 0.00002];
         let sharpe = compute_sharpe_ratio(&returns, 0.10, 252); // 10% annual rate
-        assert!(sharpe < 0.0, "Returns below risk-free should give negative Sharpe");
+        assert!(
+            sharpe < 0.0,
+            "Returns below risk-free should give negative Sharpe"
+        );
     }
 
     #[test]
@@ -1254,14 +1291,20 @@ mod tests {
         let returns = vec![0.05];
         let sharpe = compute_sharpe_ratio(&returns, 0.03, 252);
         // Single return has zero std dev (only one value)
-        assert_eq!(sharpe, 0.0, "Single return has no variance, should return 0.0");
+        assert_eq!(
+            sharpe, 0.0,
+            "Single return has no variance, should return 0.0"
+        );
     }
 
     #[test]
     fn test_compute_sharpe_ratio_two_returns() {
         let returns = vec![0.01, 0.03]; // mean = 0.02
         let sharpe = compute_sharpe_ratio(&returns, 0.0, 252); // no risk-free
-        assert!(sharpe > 0.0, "Two positive returns should give positive Sharpe");
+        assert!(
+            sharpe > 0.0,
+            "Two positive returns should give positive Sharpe"
+        );
     }
 
     // ============================================================================
@@ -1334,12 +1377,17 @@ mod tests {
     #[test]
     fn test_max_drawdown_real_world_scenario() {
         let equity = vec![
-            1000000.0, 1020000.0, 1050000.0, 1000000.0, 980000.0,
-            1030000.0, 1080000.0, 1020000.0, 1100000.0, 1100000.0,
+            1000000.0, 1020000.0, 1050000.0, 1000000.0, 980000.0, 1030000.0, 1080000.0, 1020000.0,
+            1100000.0, 1100000.0,
         ];
         let mdd = compute_max_drawdown(&equity);
         let expected = (980000.0 - 1050000.0) / 1050000.0;
-        assert!((mdd - expected).abs() < 1e-10, "Expected {}, got {}", expected, mdd);
+        assert!(
+            (mdd - expected).abs() < 1e-10,
+            "Expected {}, got {}",
+            expected,
+            mdd
+        );
     }
 
     #[test]
@@ -1598,16 +1646,16 @@ mod tests {
     fn test_losing_strategy_metrics() {
         // Simulate a losing strategy
         let metrics = BacktestMetrics {
-            total_return: -0.15,       // -15% total return
-            cagr: -0.08,               // -8% CAGR
-            sharpe_ratio: -0.5,        // Negative Sharpe
-            sortino_ratio: -0.3,       // Negative Sortino
-            max_drawdown: -0.25,       // 25% max drawdown
-            calmar_ratio: -0.32,       // Negative Calmar
-            win_rate: 0.42,            // 42% win rate
-            profit_factor: 0.75,       // Poor profit factor
-            num_trades: 80,            // 80 trades
-            avg_trade_return: -0.00188,// -0.188% per trade
+            total_return: -0.15,        // -15% total return
+            cagr: -0.08,                // -8% CAGR
+            sharpe_ratio: -0.5,         // Negative Sharpe
+            sortino_ratio: -0.3,        // Negative Sortino
+            max_drawdown: -0.25,        // 25% max drawdown
+            calmar_ratio: -0.32,        // Negative Calmar
+            win_rate: 0.42,             // 42% win rate
+            profit_factor: 0.75,        // Poor profit factor
+            num_trades: 80,             // 80 trades
+            avg_trade_return: -0.00188, // -0.188% per trade
         };
 
         assert!(!metrics.is_profitable());
@@ -1638,14 +1686,21 @@ mod tests {
     fn test_calmar_ratio_negative_return() {
         // Negative return with drawdown
         let calmar = calculate_calmar_ratio(-0.2, -0.4);
-        assert!((calmar - (-0.5)).abs() < 1e-10, "Expected -0.5, got {}", calmar);
+        assert!(
+            (calmar - (-0.5)).abs() < 1e-10,
+            "Expected -0.5, got {}",
+            calmar
+        );
     }
 
     #[test]
     fn test_calmar_ratio_positive_drawdown_input() {
         // Some systems may pass positive drawdown value - abs() handles this
         let calmar = calculate_calmar_ratio(0.5, 0.25);
-        assert!((calmar - 2.0).abs() < 1e-10, "Should handle positive drawdown input");
+        assert!(
+            (calmar - 2.0).abs() < 1e-10,
+            "Should handle positive drawdown input"
+        );
     }
 
     #[test]
@@ -1688,21 +1743,32 @@ mod tests {
         // Realistic KOSPI scenario: 20% return with 35% drawdown during COVID
         let calmar = calculate_calmar_ratio(0.2, -0.35);
         let expected = 0.2 / 0.35;
-        assert!((calmar - expected).abs() < 1e-10, "Expected {}, got {}", expected, calmar);
+        assert!(
+            (calmar - expected).abs() < 1e-10,
+            "Expected {}, got {}",
+            expected,
+            calmar
+        );
     }
 
     #[test]
     fn test_sortino_ratio_all_positive_returns_no_downside() {
         let all_positive = vec![0.01, 0.02, 0.015, 0.008, 0.012];
         let sortino = calculate_sortino_ratio(&all_positive, 0.0, 252);
-        assert_eq!(sortino, 0.0, "All positive returns with rf=0 should have no downside");
+        assert_eq!(
+            sortino, 0.0,
+            "All positive returns with rf=0 should have no downside"
+        );
     }
 
     #[test]
     fn test_sortino_ratio_mixed_returns_valid_sortino() {
         let mixed = vec![0.02, -0.01, 0.015, -0.005, 0.01];
         let sortino = calculate_sortino_ratio(&mixed, 0.03, 252);
-        assert!(sortino.is_finite(), "Mixed returns should give finite Sortino");
+        assert!(
+            sortino.is_finite(),
+            "Mixed returns should give finite Sortino"
+        );
     }
 
     #[test]
@@ -1722,14 +1788,20 @@ mod tests {
     fn test_sortino_ratio_single_negative_return() {
         let returns = vec![-0.05];
         let sortino = calculate_sortino_ratio(&returns, 0.0, 252);
-        assert!(sortino < 0.0, "Single negative return should give negative Sortino");
+        assert!(
+            sortino < 0.0,
+            "Single negative return should give negative Sortino"
+        );
     }
 
     #[test]
     fn test_sortino_ratio_all_negative_returns() {
         let all_negative = vec![-0.01, -0.02, -0.015, -0.008];
         let sortino = calculate_sortino_ratio(&all_negative, 0.0, 252);
-        assert!(sortino < 0.0, "All negative returns should give negative Sortino");
+        assert!(
+            sortino < 0.0,
+            "All negative returns should give negative Sortino"
+        );
     }
 
     #[test]
@@ -1740,21 +1812,30 @@ mod tests {
             DEFAULT_RISK_FREE_RATE_KOREA,
             KOREAN_TRADING_DAYS_PER_YEAR,
         );
-        assert!(sortino.is_finite(), "Should compute valid Sortino with Korean defaults");
+        assert!(
+            sortino.is_finite(),
+            "Should compute valid Sortino with Korean defaults"
+        );
     }
 
     #[test]
     fn test_sortino_ratio_high_risk_free_rate() {
         let returns = vec![0.001, 0.002, -0.001, 0.0015];
         let sortino = calculate_sortino_ratio(&returns, 0.50, 252);
-        assert!(sortino < 0.0, "Returns below high risk-free should give negative Sortino");
+        assert!(
+            sortino < 0.0,
+            "Returns below high risk-free should give negative Sortino"
+        );
     }
 
     #[test]
     fn test_sortino_ratio_zero_risk_free_rate() {
         let returns = vec![0.02, -0.01, 0.015, -0.005, 0.01];
         let sortino = calculate_sortino_ratio(&returns, 0.0, 252);
-        assert!(sortino > 0.0, "Positive mean with rf=0 should give positive Sortino");
+        assert!(
+            sortino > 0.0,
+            "Positive mean with rf=0 should give positive Sortino"
+        );
     }
 
     #[test]
@@ -1768,7 +1849,10 @@ mod tests {
     fn test_sortino_ratio_constant_negative_returns() {
         let constant = vec![-0.01, -0.01, -0.01, -0.01];
         let sortino = calculate_sortino_ratio(&constant, 0.0, 252);
-        assert!(sortino < 0.0, "Constant negative returns should give negative Sortino");
+        assert!(
+            sortino < 0.0,
+            "Constant negative returns should give negative Sortino"
+        );
     }
 
     #[test]
@@ -1776,22 +1860,26 @@ mod tests {
         let returns = vec![0.02, -0.01, 0.015, -0.005, 0.01];
         let sharpe = calculate_sharpe_ratio(&returns, 0.0, 252);
         let sortino = calculate_sortino_ratio(&returns, 0.0, 252);
-        
+
         assert!(sortino.is_finite(), "Sortino should be finite");
         assert!(sharpe.is_finite(), "Sharpe should be finite");
-        assert!(sortino != sharpe, "Sortino and Sharpe use different denominators");
+        assert!(
+            sortino != sharpe,
+            "Sortino and Sharpe use different denominators"
+        );
     }
 
     #[test]
     fn test_sortino_ratio_realistic_daily_returns() {
         let realistic = vec![
-            0.012, -0.008, 0.005, 0.003, -0.015,
-            0.007, 0.002, -0.004, 0.018, -0.002,
-            0.006, 0.001, -0.003, 0.009, 0.004,
-            -0.007, 0.011, 0.003, -0.001, 0.008,
+            0.012, -0.008, 0.005, 0.003, -0.015, 0.007, 0.002, -0.004, 0.018, -0.002, 0.006, 0.001,
+            -0.003, 0.009, 0.004, -0.007, 0.011, 0.003, -0.001, 0.008,
         ];
         let sortino = calculate_sortino_ratio(&realistic, 0.03, 252);
-        assert!(sortino.is_finite(), "Should compute valid Sortino for realistic returns");
+        assert!(
+            sortino.is_finite(),
+            "Should compute valid Sortino for realistic returns"
+        );
     }
 
     #[test]
@@ -1851,7 +1939,7 @@ mod tests {
         let config = MetricsConfig::korean_market();
         let returns = vec![0.05];
         let metrics = BacktestMetrics::calculate_from_returns(&returns, &config);
-        
+
         assert!((metrics.total_return - 0.05).abs() < 1e-10);
         assert_eq!(metrics.num_trades, 1);
         assert!((metrics.win_rate - 1.0).abs() < 1e-10);
@@ -1863,7 +1951,7 @@ mod tests {
         let config = MetricsConfig::korean_market();
         let returns = vec![-0.05];
         let metrics = BacktestMetrics::calculate_from_returns(&returns, &config);
-        
+
         assert!((metrics.total_return - (-0.05)).abs() < 1e-10);
         assert_eq!(metrics.num_trades, 1);
         assert_eq!(metrics.win_rate, 0.0);
@@ -1875,12 +1963,12 @@ mod tests {
         let config = MetricsConfig::korean_market();
         let returns = vec![0.02, -0.01, 0.015, -0.005, 0.01];
         let metrics = BacktestMetrics::calculate_from_returns(&returns, &config);
-        
+
         let expected_total = (1.02) * (0.99) * (1.015) * (0.995) * (1.01) - 1.0;
         assert!((metrics.total_return - expected_total).abs() < 1e-10);
         assert_eq!(metrics.num_trades, 5);
         assert!((metrics.win_rate - 0.6).abs() < 1e-10);
-        
+
         let gains = 0.02 + 0.015 + 0.01;
         let losses = 0.01 + 0.005;
         let expected_pf = gains / losses;
@@ -1892,7 +1980,7 @@ mod tests {
         let config = MetricsConfig::korean_market();
         let returns = vec![0.01, 0.02, 0.015, 0.005];
         let metrics = BacktestMetrics::calculate_from_returns(&returns, &config);
-        
+
         assert!(metrics.total_return > 0.0);
         assert!((metrics.win_rate - 1.0).abs() < 1e-10);
         assert_eq!(metrics.profit_factor, 0.0);
@@ -1904,7 +1992,7 @@ mod tests {
         let config = MetricsConfig::korean_market();
         let returns = vec![-0.01, -0.02, -0.015, -0.005];
         let metrics = BacktestMetrics::calculate_from_returns(&returns, &config);
-        
+
         assert!(metrics.total_return < 0.0);
         assert_eq!(metrics.win_rate, 0.0);
         assert_eq!(metrics.profit_factor, 0.0);
@@ -1916,9 +2004,9 @@ mod tests {
         let config = MetricsConfig::korean_market();
         let returns = vec![0.02, 0.0, -0.01, 0.0, 0.015];
         let metrics = BacktestMetrics::calculate_from_returns(&returns, &config);
-        
+
         assert_eq!(metrics.num_trades, 3);
-        assert!((metrics.win_rate - 2.0/3.0).abs() < 1e-10);
+        assert!((metrics.win_rate - 2.0 / 3.0).abs() < 1e-10);
     }
 
     #[test]
@@ -1926,7 +2014,7 @@ mod tests {
         let config = MetricsConfig::korean_market();
         let returns = vec![0.20, -0.25, 0.10];
         let metrics = BacktestMetrics::calculate_from_returns(&returns, &config);
-        
+
         assert!(metrics.max_drawdown < 0.0);
         assert!(metrics.max_drawdown > -0.30);
     }
@@ -1936,7 +2024,7 @@ mod tests {
         let config = MetricsConfig::korean_market();
         let returns = vec![0.10, -0.05, 0.08, -0.03];
         let metrics = BacktestMetrics::calculate_from_returns(&returns, &config);
-        
+
         if metrics.max_drawdown != 0.0 {
             let expected_calmar = metrics.total_return / metrics.max_drawdown.abs();
             assert!((metrics.calmar_ratio - expected_calmar).abs() < 1e-10);
@@ -1948,7 +2036,7 @@ mod tests {
         let config = MetricsConfig::korean_market();
         let returns = vec![0.02, -0.01, 0.03];
         let metrics = BacktestMetrics::calculate_from_returns(&returns, &config);
-        
+
         let expected_avg = (0.02 + (-0.01) + 0.03) / 3.0;
         assert!((metrics.avg_trade_return - expected_avg).abs() < 1e-10);
     }
@@ -1957,13 +2045,11 @@ mod tests {
     fn test_calculate_from_returns_realistic_scenario() {
         let config = MetricsConfig::korean_market();
         let returns = vec![
-            0.012, -0.008, 0.005, 0.003, -0.015,
-            0.007, 0.002, -0.004, 0.018, -0.002,
-            0.006, 0.001, -0.003, 0.009, 0.004,
-            -0.007, 0.011, 0.003, -0.001, 0.008,
+            0.012, -0.008, 0.005, 0.003, -0.015, 0.007, 0.002, -0.004, 0.018, -0.002, 0.006, 0.001,
+            -0.003, 0.009, 0.004, -0.007, 0.011, 0.003, -0.001, 0.008,
         ];
         let metrics = BacktestMetrics::calculate_from_returns(&returns, &config);
-        
+
         assert!(metrics.sharpe_ratio.is_finite());
         assert!(metrics.sortino_ratio.is_finite());
         assert!(metrics.total_return.is_finite());
@@ -1977,7 +2063,7 @@ mod tests {
         let config = MetricsConfig::korean_market();
         let returns = vec![0.02, f64::NAN, -0.01, 0.015];
         let metrics = BacktestMetrics::calculate_from_returns(&returns, &config);
-        
+
         assert!(metrics.total_return.is_finite());
         assert_eq!(metrics.num_trades, 3);
     }

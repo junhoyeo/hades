@@ -320,7 +320,10 @@ mod tests {
             start: 20240101,
             end: 20240131,
         };
-        assert_eq!(format!("{}", err), "No data for date range: 20240101 to 20240131");
+        assert_eq!(
+            format!("{}", err),
+            "No data for date range: 20240101 to 20240131"
+        );
         assert!(err.is_no_data_for_range());
         assert!(!err.is_symbol_not_found());
     }
@@ -328,7 +331,10 @@ mod tests {
     #[test]
     fn test_invalid_format() {
         let err = DataError::InvalidFormat("missing column: close".to_string());
-        assert_eq!(format!("{}", err), "Invalid data format: missing column: close");
+        assert_eq!(
+            format!("{}", err),
+            "Invalid data format: missing column: close"
+        );
         assert!(err.is_invalid_format());
     }
 
@@ -371,7 +377,13 @@ mod tests {
     #[test]
     fn test_no_data_for_range_constructor() {
         let err = DataError::no_data_for_range(20240101, 20240131);
-        assert!(matches!(err, DataError::NoDataForRange { start: 20240101, end: 20240131 }));
+        assert!(matches!(
+            err,
+            DataError::NoDataForRange {
+                start: 20240101,
+                end: 20240131
+            }
+        ));
     }
 
     #[test]

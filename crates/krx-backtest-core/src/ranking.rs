@@ -80,10 +80,7 @@ pub fn top_k_indices(scores: &[f64], k: usize) -> Vec<usize> {
         .map(|(idx, score)| (idx, *score))
         .collect();
 
-    non_nan_indices.sort_by(|a, b| {
-        b.1.partial_cmp(&a.1)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    non_nan_indices.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
 
     let result_count = k.min(non_nan_indices.len());
     non_nan_indices
@@ -161,10 +158,7 @@ pub fn bottom_k_indices(scores: &[f64], k: usize) -> Vec<usize> {
         .map(|(idx, score)| (idx, *score))
         .collect();
 
-    non_nan_indices.sort_by(|a, b| {
-        a.1.partial_cmp(&b.1)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    non_nan_indices.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
 
     let result_count = k.min(non_nan_indices.len());
     non_nan_indices
@@ -268,9 +262,7 @@ pub fn fractional_rank_descending(values: &[f64]) -> Vec<f64> {
     }
 
     // Sort by value descending (highest first)
-    indexed_values.sort_by(|a, b| {
-        b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal)
-    });
+    indexed_values.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
 
     // Assign ranks with tie handling (method='average')
     let non_nan_count = indexed_values.len();
@@ -468,7 +460,7 @@ mod tests {
     fn test_top_k_indices_deterministic() {
         let scores = vec![0.1, 0.9, 0.5, 0.3, 0.7];
         let expected = vec![1, 4, 2];
-        
+
         for _ in 0..10 {
             let result = top_k_indices(&scores, 3);
             assert_eq!(result, expected);
@@ -598,16 +590,7 @@ mod tests {
 
     #[test]
     fn test_bottom_k_indices_value_strategy() {
-        let pe_ratios = vec![
-            12.5,
-            8.2,
-            f64::NAN,
-            15.3,
-            10.1,
-            f64::NAN,
-            7.8,
-            11.2,
-        ];
+        let pe_ratios = vec![12.5, 8.2, f64::NAN, 15.3, 10.1, f64::NAN, 7.8, 11.2];
         let bottom3 = bottom_k_indices(&pe_ratios, 3);
         assert_eq!(bottom3, vec![6, 1, 4]);
     }
@@ -630,7 +613,7 @@ mod tests {
     fn test_bottom_k_indices_deterministic() {
         let scores = vec![0.9, 0.1, 0.5, 0.7, 0.3];
         let expected = vec![1, 4, 2];
-        
+
         for _ in 0..10 {
             let result = bottom_k_indices(&scores, 3);
             assert_eq!(result, expected);
@@ -649,10 +632,10 @@ mod tests {
         let scores = vec![0.1, 0.9, 0.3, 0.7, 0.5];
         let top2 = top_k_indices(&scores, 2);
         let bottom2 = bottom_k_indices(&scores, 2);
-        
+
         assert_eq!(top2, vec![1, 3]);
         assert_eq!(bottom2, vec![0, 2]);
-        
+
         let top_set: std::collections::HashSet<_> = top2.into_iter().collect();
         let bottom_set: std::collections::HashSet<_> = bottom2.into_iter().collect();
         assert!(top_set.is_disjoint(&bottom_set));
@@ -662,7 +645,7 @@ mod tests {
     fn test_fractional_rank_descending_required_case() {
         let values = vec![10.0, 30.0, 20.0, 30.0];
         let ranks = fractional_rank_descending(&values);
-        
+
         assert_eq!(ranks.len(), 4);
         assert!((ranks[0] - 4.0).abs() < RANK_EPSILON);
         assert!((ranks[1] - 1.5).abs() < RANK_EPSILON);
@@ -689,7 +672,7 @@ mod tests {
     fn test_fractional_rank_descending_no_ties() {
         let values = vec![10.0, 20.0, 30.0, 40.0];
         let ranks = fractional_rank_descending(&values);
-        
+
         assert!((ranks[0] - 4.0).abs() < RANK_EPSILON);
         assert!((ranks[1] - 3.0).abs() < RANK_EPSILON);
         assert!((ranks[2] - 2.0).abs() < RANK_EPSILON);
@@ -700,7 +683,7 @@ mod tests {
     fn test_fractional_rank_descending_all_same() {
         let values = vec![50.0, 50.0, 50.0, 50.0];
         let ranks = fractional_rank_descending(&values);
-        
+
         for rank in &ranks {
             assert!((rank - 2.5).abs() < RANK_EPSILON);
         }
@@ -710,7 +693,7 @@ mod tests {
     fn test_fractional_rank_descending_all_nan() {
         let values = vec![f64::NAN, f64::NAN, f64::NAN];
         let ranks = fractional_rank_descending(&values);
-        
+
         assert_eq!(ranks.len(), 3);
         for rank in &ranks {
             assert!(rank.is_nan());
@@ -721,7 +704,7 @@ mod tests {
     fn test_fractional_rank_descending_with_nan() {
         let values = vec![10.0, f64::NAN, 30.0];
         let ranks = fractional_rank_descending(&values);
-        
+
         assert!((ranks[0] - 2.0).abs() < RANK_EPSILON);
         assert!(ranks[1].is_nan());
         assert!((ranks[2] - 1.0).abs() < RANK_EPSILON);
@@ -731,7 +714,7 @@ mod tests {
     fn test_fractional_rank_descending_triple_tie() {
         let values = vec![10.0, 20.0, 20.0, 20.0, 30.0];
         let ranks = fractional_rank_descending(&values);
-        
+
         assert!((ranks[0] - 5.0).abs() < RANK_EPSILON);
         assert!((ranks[1] - 3.0).abs() < RANK_EPSILON);
         assert!((ranks[2] - 3.0).abs() < RANK_EPSILON);
@@ -743,7 +726,7 @@ mod tests {
     fn test_fractional_rank_descending_two_tie_groups() {
         let values = vec![10.0, 10.0, 30.0, 30.0];
         let ranks = fractional_rank_descending(&values);
-        
+
         assert!((ranks[0] - 3.5).abs() < RANK_EPSILON);
         assert!((ranks[1] - 3.5).abs() < RANK_EPSILON);
         assert!((ranks[2] - 1.5).abs() < RANK_EPSILON);
@@ -754,7 +737,7 @@ mod tests {
     fn test_fractional_rank_descending_negative_values() {
         let values = vec![-10.0, -5.0, 0.0, 5.0];
         let ranks = fractional_rank_descending(&values);
-        
+
         assert!((ranks[0] - 4.0).abs() < RANK_EPSILON);
         assert!((ranks[1] - 3.0).abs() < RANK_EPSILON);
         assert!((ranks[2] - 2.0).abs() < RANK_EPSILON);
@@ -765,7 +748,7 @@ mod tests {
     fn test_fractional_rank_descending_infinity() {
         let values = vec![f64::NEG_INFINITY, 0.0, f64::INFINITY];
         let ranks = fractional_rank_descending(&values);
-        
+
         assert!((ranks[0] - 3.0).abs() < RANK_EPSILON);
         assert!((ranks[1] - 2.0).abs() < RANK_EPSILON);
         assert!((ranks[2] - 1.0).abs() < RANK_EPSILON);
@@ -775,7 +758,7 @@ mod tests {
     fn test_fractional_rank_descending_epsilon_tolerance() {
         let values = vec![1.0, 1.0 + 1e-10, 1.0 - 1e-10];
         let ranks = fractional_rank_descending(&values);
-        
+
         for rank in &ranks {
             assert!((rank - 2.0).abs() < RANK_EPSILON);
         }
@@ -785,7 +768,7 @@ mod tests {
     fn test_fractional_rank_descending_larger_than_epsilon() {
         let values = vec![1.0, 1.0 + 1e-8];
         let ranks = fractional_rank_descending(&values);
-        
+
         assert!((ranks[0] - 2.0).abs() < RANK_EPSILON);
         assert!((ranks[1] - 1.0).abs() < RANK_EPSILON);
     }

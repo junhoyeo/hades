@@ -92,8 +92,10 @@ impl OrderService {
             "/api/v2/wts/trading/order/cancel/prepare/{}/{}",
             order_date, order_no
         );
-        let prepare_result: CancelPrepareResult =
-            self.client.post_trading(&prepare_path, &prepare_req).await?;
+        let prepare_result: CancelPrepareResult = self
+            .client
+            .post_trading(&prepare_path, &prepare_req)
+            .await?;
 
         let cancel_path = format!(
             "/api/v2/wts/trading/order/cancel/{}/{}",

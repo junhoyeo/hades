@@ -139,9 +139,11 @@ pub fn best_by_sharpe(results: &[SweepResult]) -> Option<&SweepResult> {
 
 /// Returns the best result by total return from sweep results.
 pub fn best_by_return(results: &[SweepResult]) -> Option<&SweepResult> {
-    results
-        .iter()
-        .max_by(|a, b| a.total_return.partial_cmp(&b.total_return).unwrap_or(std::cmp::Ordering::Equal))
+    results.iter().max_by(|a, b| {
+        a.total_return
+            .partial_cmp(&b.total_return)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    })
 }
 
 /// Filters results to only those with positive Sharpe ratio.

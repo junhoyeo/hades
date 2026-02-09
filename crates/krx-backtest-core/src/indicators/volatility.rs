@@ -135,8 +135,6 @@ impl BollingerBandsResult {
     }
 }
 
-
-
 /// Calculate Bollinger Bands for a price series.
 ///
 /// Bollinger Bands consist of a middle band (SMA), plus upper and lower bands
@@ -219,7 +217,10 @@ pub fn bollinger_bands(prices: &[f64], period: usize, num_std: f64) -> Bollinger
 }
 
 /// Calculate Bollinger Bands with configuration struct.
-pub fn bollinger_bands_with_config(prices: &[f64], config: &BollingerBandsConfig) -> BollingerBandsResult {
+pub fn bollinger_bands_with_config(
+    prices: &[f64],
+    config: &BollingerBandsConfig,
+) -> BollingerBandsResult {
     bollinger_bands(prices, config.period, config.std_dev_multiplier)
 }
 
@@ -367,10 +368,17 @@ mod tests {
         assert!((result.middle[0] - expected_middle).abs() < 1e-10);
 
         let mean = expected_middle;
-        let variance = [(100.0 - mean), (102.0 - mean), (101.0 - mean), (103.0 - mean), (105.0 - mean)]
-            .iter()
-            .map(|d| d.powi(2))
-            .sum::<f64>() / 5.0;
+        let variance = [
+            (100.0 - mean),
+            (102.0 - mean),
+            (101.0 - mean),
+            (103.0 - mean),
+            (105.0 - mean),
+        ]
+        .iter()
+        .map(|d| d.powi(2))
+        .sum::<f64>()
+            / 5.0;
         let std_dev = variance.sqrt();
 
         let expected_upper = mean + 2.0 * std_dev;
@@ -449,7 +457,8 @@ mod tests {
         let result = bollinger_bands(&prices, 5, 2.0);
 
         let current_price = 105.0;
-        let expected_pct_b = (current_price - result.lower[0]) / (result.upper[0] - result.lower[0]);
+        let expected_pct_b =
+            (current_price - result.lower[0]) / (result.upper[0] - result.lower[0]);
         assert!((result.percent_b[0] - expected_pct_b).abs() < 1e-10);
     }
 

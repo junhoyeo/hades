@@ -227,28 +227,29 @@ fn find_closest_previous_date(dir: &Path, target_date: i32) -> Option<i32> {
         }
 
         if let Some(stem) = path.file_stem().and_then(|s| s.to_str())
-            && let Ok(file_date) = stem.parse::<i32>() {
-                // Check if it's a valid YYYYMMDD format
-                let year = file_date / 10000;
-                let month = (file_date / 100) % 100;
-                let day = file_date % 100;
+            && let Ok(file_date) = stem.parse::<i32>()
+        {
+            // Check if it's a valid YYYYMMDD format
+            let year = file_date / 10000;
+            let month = (file_date / 100) % 100;
+            let day = file_date % 100;
 
-                if (1990..=2100).contains(&year)
-                    && (1..=12).contains(&month)
-                    && (1..=31).contains(&day)
-                    && file_date <= target_date
-                {
-                    match closest {
-                        Some(current) if file_date > current => {
-                            closest = Some(file_date);
-                        }
-                        None => {
-                            closest = Some(file_date);
-                        }
-                        _ => {}
+            if (1990..=2100).contains(&year)
+                && (1..=12).contains(&month)
+                && (1..=31).contains(&day)
+                && file_date <= target_date
+            {
+                match closest {
+                    Some(current) if file_date > current => {
+                        closest = Some(file_date);
                     }
+                    None => {
+                        closest = Some(file_date);
+                    }
+                    _ => {}
                 }
             }
+        }
     }
 
     closest
@@ -274,20 +275,18 @@ fn load_from_parquet(path: &Path) -> Result<HashMap<String, MarketCapRecord>, Da
 
     let file = File::open(path)?;
 
-    let builder = ParquetRecordBatchReaderBuilder::try_new(file).map_err(|e| {
-        DataError::parse(format!("Failed to read Parquet file: {}", e))
-    })?;
+    let builder = ParquetRecordBatchReaderBuilder::try_new(file)
+        .map_err(|e| DataError::parse(format!("Failed to read Parquet file: {}", e)))?;
 
-    let reader = builder.build().map_err(|e| {
-        DataError::parse(format!("Failed to build Parquet reader: {}", e))
-    })?;
+    let reader = builder
+        .build()
+        .map_err(|e| DataError::parse(format!("Failed to build Parquet reader: {}", e)))?;
 
     let mut records = HashMap::new();
 
     for batch_result in reader {
-        let batch = batch_result.map_err(|e| {
-            DataError::parse(format!("Failed to read record batch: {}", e))
-        })?;
+        let batch = batch_result
+            .map_err(|e| DataError::parse(format!("Failed to read record batch: {}", e)))?;
 
         let batch_records = parse_record_batch(&batch)?;
         for record in batch_records {
@@ -509,19 +508,18 @@ pub fn list_available_dates(dir: &Path) -> Vec<i32> {
         }
 
         if let Some(stem) = path.file_stem().and_then(|s| s.to_str())
-            && let Ok(file_date) = stem.parse::<i32>() {
-                // Validate YYYYMMDD format
-                let year = file_date / 10000;
-                let month = (file_date / 100) % 100;
-                let day = file_date % 100;
+            && let Ok(file_date) = stem.parse::<i32>()
+        {
+            // Validate YYYYMMDD format
+            let year = file_date / 10000;
+            let month = (file_date / 100) % 100;
+            let day = file_date % 100;
 
-                if (1990..=2100).contains(&year)
-                    && (1..=12).contains(&month)
-                    && (1..=31).contains(&day)
-                {
-                    dates.push(file_date);
-                }
+            if (1990..=2100).contains(&year) && (1..=12).contains(&month) && (1..=31).contains(&day)
+            {
+                dates.push(file_date);
             }
+        }
     }
 
     dates.sort();
@@ -656,14 +654,7 @@ mod tests {
     #[test]
     fn test_load_market_cap_missing_date_finds_closest() {
         let temp_dir = TempDir::new().unwrap();
-        create_test_parquet(
-            &temp_dir,
-            20241215,
-            &["005930"],
-            &[100],
-            &[100],
-            &[1],
-        );
+        create_test_parquet(&temp_dir, 20241215, &["005930"], &[100], &[100], &[1]);
 
         // Request date 20241220, should find 20241215
         let records = load_market_cap_for_date(temp_dir.path(), 20241220);
@@ -854,8 +845,20 @@ mod tests {
             &temp_dir,
             20241220,
             &["005930", "000660", "373220", "207940", "005380"],
-            &[316_398_475_150_000, 122_668_398_502_500, 83_655_000_000_000, 66_832_386_000_000, 44_082_108_205_500],
-            &[5_969_782_550, 728_002_365, 234_000_000, 71_174_000, 209_416_191],
+            &[
+                316_398_475_150_000,
+                122_668_398_502_500,
+                83_655_000_000_000,
+                66_832_386_000_000,
+                44_082_108_205_500,
+            ],
+            &[
+                5_969_782_550,
+                728_002_365,
+                234_000_000,
+                71_174_000,
+                209_416_191,
+            ],
             &[53_000, 168_500, 357_500, 939_000, 210_500],
         );
 
@@ -885,15 +888,24 @@ mod tests {
         create_test_parquet(&temp_dir, 20241225, &["C"], &[300], &[100], &[3]);
 
         // Exact match
-        assert_eq!(find_closest_previous_date(temp_dir.path(), 20241215), Some(20241215));
+        assert_eq!(
+            find_closest_previous_date(temp_dir.path(), 20241215),
+            Some(20241215)
+        );
 
         // Between dates
-        assert_eq!(find_closest_previous_date(temp_dir.path(), 20241220), Some(20241215));
+        assert_eq!(
+            find_closest_previous_date(temp_dir.path(), 20241220),
+            Some(20241215)
+        );
 
         // Before all dates
         assert_eq!(find_closest_previous_date(temp_dir.path(), 20241201), None);
 
         // After all dates
-        assert_eq!(find_closest_previous_date(temp_dir.path(), 20241231), Some(20241225));
+        assert_eq!(
+            find_closest_previous_date(temp_dir.path(), 20241231),
+            Some(20241225)
+        );
     }
 }

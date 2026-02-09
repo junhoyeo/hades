@@ -118,7 +118,9 @@ pub enum ExecutionError {
     ///
     /// The order could not be filled because the available volume was
     /// below the minimum fill threshold.
-    #[error("Order rejected: Insufficient liquidity (requested {requested} shares, fillable {fillable})")]
+    #[error(
+        "Order rejected: Insufficient liquidity (requested {requested} shares, fillable {fillable})"
+    )]
     InsufficientLiquidity {
         /// Number of shares requested.
         requested: i64,
@@ -151,7 +153,9 @@ pub enum ExecutionError {
     },
 
     /// Order rejected due to insufficient cash for purchase.
-    #[error("Order rejected: Insufficient cash (required {required} KRW, available {available} KRW)")]
+    #[error(
+        "Order rejected: Insufficient cash (required {required} KRW, available {available} KRW)"
+    )]
     InsufficientCash {
         /// Cash required for the order.
         required: i64,
@@ -223,7 +227,10 @@ impl ExecutionError {
     /// ```
     #[inline]
     pub fn insufficient_liquidity(requested: i64, fillable: i64) -> Self {
-        Self::InsufficientLiquidity { requested, fillable }
+        Self::InsufficientLiquidity {
+            requested,
+            fillable,
+        }
     }
 
     /// Creates a new price out of limits error.
@@ -235,7 +242,11 @@ impl ExecutionError {
     /// * `upper` - Upper price limit (상한가)
     #[inline]
     pub fn price_out_of_limits(price: i64, lower: i64, upper: i64) -> Self {
-        Self::PriceOutOfLimits { price, lower, upper }
+        Self::PriceOutOfLimits {
+            price,
+            lower,
+            upper,
+        }
     }
 
     /// Creates a new not tick-aligned error.
@@ -257,7 +268,10 @@ impl ExecutionError {
     /// * `available` - Cash available in portfolio
     #[inline]
     pub fn insufficient_cash(required: i64, available: i64) -> Self {
-        Self::InsufficientCash { required, available }
+        Self::InsufficientCash {
+            required,
+            available,
+        }
     }
 
     /// Creates a new no position error.
@@ -425,7 +439,10 @@ impl ExecutionError {
 /// assert!(result.is_ok());
 /// ```
 #[inline]
-pub fn check_trading_allowed(state: &TradingState, simulate_vi: bool) -> Result<(), ExecutionError> {
+pub fn check_trading_allowed(
+    state: &TradingState,
+    simulate_vi: bool,
+) -> Result<(), ExecutionError> {
     // If not simulating VI (DailyBars mode), always allow trading
     // VI impact is already baked into slippage for daily bar backtests
     if !simulate_vi {
@@ -435,9 +452,10 @@ pub fn check_trading_allowed(state: &TradingState, simulate_vi: bool) -> Result<
     // Intraday mode: check actual trading state
     match state {
         TradingState::Continuous => Ok(()),
-        TradingState::ViHalt { until_ts, trigger_price } => {
-            Err(ExecutionError::vi_halt(*until_ts, *trigger_price))
-        }
+        TradingState::ViHalt {
+            until_ts,
+            trigger_price,
+        } => Err(ExecutionError::vi_halt(*until_ts, *trigger_price)),
         TradingState::Auction => Err(ExecutionError::auction_only()),
     }
 }
@@ -1370,11 +1388,7 @@ mod tests {
 
     #[test]
     fn test_vi_halt_for_standard_cooling() {
-        let halt = TradingState::vi_halt_for(
-            1000,
-            TradingState::VI_COOLING_PERIOD_SECONDS,
-            70000,
-        );
+        let halt = TradingState::vi_halt_for(1000, TradingState::VI_COOLING_PERIOD_SECONDS, 70000);
         assert_eq!(halt.vi_until_ts(), Some(1120)); // 1000 + 120
     }
 
@@ -1584,11 +1598,7 @@ mod tests {
         let _continuous = TradingState::Continuous;
 
         // VI triggered - create halt state
-        let halt = TradingState::vi_halt_for(
-            1000,
-            TradingState::VI_COOLING_PERIOD_SECONDS,
-            70000,
-        );
+        let halt = TradingState::vi_halt_for(1000, TradingState::VI_COOLING_PERIOD_SECONDS, 70000);
 
         assert!(halt.is_vi_halt());
         assert!(!halt.is_trading_allowed());
@@ -1667,10 +1677,7 @@ mod tests {
         // Each halt should be unique
         for (i, halt) in halts.iter().enumerate() {
             assert!(halt.is_vi_halt());
-            assert_eq!(
-                halt.vi_trigger_price(),
-                Some(70000 + (i as i64 * 100))
-            );
+            assert_eq!(halt.vi_trigger_price(), Some(70000 + (i as i64 * 100)));
         }
     }
 
@@ -2106,10 +2113,16 @@ mod tests {
         // DailyBars mode: all states allow trading
         assert!(check_trading_allowed(&TradingState::Continuous, false).is_ok());
         assert!(check_trading_allowed(&TradingState::Auction, false).is_ok());
-        assert!(check_trading_allowed(
-            &TradingState::ViHalt { until_ts: 1000, trigger_price: 70000 },
-            false
-        ).is_ok());
+        assert!(
+            check_trading_allowed(
+                &TradingState::ViHalt {
+                    until_ts: 1000,
+                    trigger_price: 70000
+                },
+                false
+            )
+            .is_ok()
+        );
     }
 
     #[test]
@@ -2117,9 +2130,15 @@ mod tests {
         // Intraday mode: only continuous trading allows market orders
         assert!(check_trading_allowed(&TradingState::Continuous, true).is_ok());
         assert!(check_trading_allowed(&TradingState::Auction, true).is_err());
-        assert!(check_trading_allowed(
-            &TradingState::ViHalt { until_ts: 1000, trigger_price: 70000 },
-            true
-        ).is_err());
+        assert!(
+            check_trading_allowed(
+                &TradingState::ViHalt {
+                    until_ts: 1000,
+                    trigger_price: 70000
+                },
+                true
+            )
+            .is_err()
+        );
     }
 }

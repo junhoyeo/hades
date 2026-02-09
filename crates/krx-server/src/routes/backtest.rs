@@ -1,13 +1,16 @@
 use axum::{
-    extract::{Path, State, WebSocketUpgrade, ws::{Message, WebSocket}},
+    Json, Router,
+    extract::{
+        Path, State, WebSocketUpgrade,
+        ws::{Message, WebSocket},
+    },
     response::IntoResponse,
     routing::{get, post},
-    Json, Router,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{error::AppError, state::AppState, services::BacktestService};
+use crate::{error::AppError, services::BacktestService, state::AppState};
 
 // =============================================================================
 // CUSTOM FILTER CONFIG
@@ -156,14 +159,20 @@ impl SelectionConfig {
         // Valid method names (same list used by string_to_selection_method)
         let valid_methods = [
             "momentum",
-            "volume_breakout", "volumebreakout", "volume",
-            "foreign_flow", "foreignflow",
+            "volume_breakout",
+            "volumebreakout",
+            "volume",
+            "foreign_flow",
+            "foreignflow",
             "random",
-            "mean_reversion", "meanreversion",
-            "relative_strength", "relativestrength",
-            "low_volatility", "lowvolatility",
+            "mean_reversion",
+            "meanreversion",
+            "relative_strength",
+            "relativestrength",
+            "low_volatility",
+            "lowvolatility",
         ];
-        
+
         match self {
             SelectionConfig::Single { method } => {
                 // Validate method name against allowed list (case-insensitive)
@@ -178,7 +187,10 @@ impl SelectionConfig {
                     return false;
                 }
                 // Validate all method names
-                if methods.iter().any(|m| !valid_methods.contains(&m.method.to_lowercase().as_str())) {
+                if methods
+                    .iter()
+                    .any(|m| !valid_methods.contains(&m.method.to_lowercase().as_str()))
+                {
                     return false;
                 }
                 // Check weights sum to ~1.0
@@ -254,25 +266,28 @@ async fn run_backtest(
     // Frontend sends values like 10 (meaning 10억원/day = 1B KRW)
     // Backend filters expect raw KRW values (e.g., 1_000_000_000)
     if let Some(ref mut custom_filter) = req.custom_filter
-        && let Some(value_in_eok) = custom_filter.min_avg_trading_value {
-            if value_in_eok < 0 {
-                return Err(AppError::BadRequest(
-                    "min_avg_trading_value cannot be negative".to_string()
-                ));
-            }
-            custom_filter.min_avg_trading_value = Some(value_in_eok.saturating_mul(HUNDRED_MILLION_KRW));
+        && let Some(value_in_eok) = custom_filter.min_avg_trading_value
+    {
+        if value_in_eok < 0 {
+            return Err(AppError::BadRequest(
+                "min_avg_trading_value cannot be negative".to_string(),
+            ));
         }
+        custom_filter.min_avg_trading_value =
+            Some(value_in_eok.saturating_mul(HUNDRED_MILLION_KRW));
+    }
 
     if let Some(ref mut selection_config) = req.selection_config {
         if !selection_config.is_valid() {
             selection_config.normalize();
             if !selection_config.is_valid() {
                 return Err(AppError::BadRequest(
-                    "Invalid selection_config: ensure methods are valid and weights are positive".to_string()
+                    "Invalid selection_config: ensure methods are valid and weights are positive"
+                        .to_string(),
                 ));
             }
         }
-        
+
         if let SelectionConfig::Single { method } = selection_config {
             let method_lower = method.to_lowercase();
             if method_lower == "foreign_flow" || method_lower == "foreignflow" {
@@ -298,8 +313,9 @@ async fn run_backtest(
         "entry": req.entry,
         "custom_filter": req.custom_filter,
         "selection_config": req.selection_config,
-    }).to_string();
-    
+    })
+    .to_string();
+
     sqlx::query(
         r#"INSERT INTO backtest_jobs (id, status, config, market, filter_preset, rotation, selection, entry, progress) 
            VALUES (?, 'pending', ?, ?, ?, ?, ?, ?, 0)"#
@@ -314,24 +330,33 @@ async fn run_backtest(
     .execute(&state.db)
     .await
     .map_err(|e| AppError::Internal(format!("Failed to create backtest job: {}", e)))?;
-    
-    tracing::info!("Created backtest job {} with params: market={}, filter={}, rotation={}, selection={}, entry={}, custom_filter={:?}, selection_config={:?}",
-        job_id, req.market, req.filter_preset, req.rotation, req.selection, req.entry, req.custom_filter, req.selection_config);
-    
+
+    tracing::info!(
+        "Created backtest job {} with params: market={}, filter={}, rotation={}, selection={}, entry={}, custom_filter={:?}, selection_config={:?}",
+        job_id,
+        req.market,
+        req.filter_preset,
+        req.rotation,
+        req.selection,
+        req.entry,
+        req.custom_filter,
+        req.selection_config
+    );
+
     let service = BacktestService::new(
         state.db.clone(),
         state.data_provider.clone(),
         state.stock_names.clone(),
         state.ws_sender.clone(),
     );
-    
+
     let job_id_clone = job_id.clone();
     let req_clone = req.clone();
-    
+
     tokio::spawn(async move {
         service.run_backtest(job_id_clone, req_clone).await;
     });
-    
+
     Ok(Json(BacktestJobResponse { job_id }))
 }
 
@@ -340,14 +365,14 @@ async fn get_backtest_status(
     Path(id): Path<String>,
 ) -> Result<Json<BacktestProgress>, AppError> {
     let row = sqlx::query_as::<_, (String, String, f64)>(
-        "SELECT id, status, progress FROM backtest_jobs WHERE id = ?"
+        "SELECT id, status, progress FROM backtest_jobs WHERE id = ?",
     )
     .bind(&id)
     .fetch_optional(&state.db)
     .await
     .map_err(|e| AppError::Internal(format!("Database error: {}", e)))?
     .ok_or_else(|| AppError::NotFound(format!("Job {} not found", id)))?;
-    
+
     Ok(Json(BacktestProgress {
         job_id: row.0,
         status: row.1,
@@ -366,17 +391,21 @@ async fn ws_handler(
 
 async fn handle_ws(mut socket: WebSocket, state: AppState, job_id: String) {
     let mut rx = state.subscribe();
-    
+
     tracing::debug!("WebSocket connected for job {}", job_id);
-    
+
     let init_msg = serde_json::json!({
         "type": "connected",
         "job_id": job_id,
     });
-    if socket.send(Message::Text(init_msg.to_string())).await.is_err() {
+    if socket
+        .send(Message::Text(init_msg.to_string()))
+        .await
+        .is_err()
+    {
         return;
     }
-    
+
     while let Ok(msg) = rx.recv().await {
         if msg.job_id == job_id {
             let ws_msg = serde_json::json!({
@@ -384,12 +413,16 @@ async fn handle_ws(mut socket: WebSocket, state: AppState, job_id: String) {
                 "job_id": msg.job_id,
                 "data": serde_json::from_str::<serde_json::Value>(&msg.payload).unwrap_or_default(),
             });
-            
-            if socket.send(Message::Text(ws_msg.to_string())).await.is_err() {
+
+            if socket
+                .send(Message::Text(ws_msg.to_string()))
+                .await
+                .is_err()
+            {
                 tracing::debug!("WebSocket disconnected for job {}", job_id);
                 break;
             }
-            
+
             if msg.msg_type == "complete" || msg.msg_type == "error" {
                 tracing::debug!("Job {} finished, closing WebSocket", job_id);
                 break;
@@ -411,7 +444,7 @@ mod tests {
             "selection": "momentum",
             "entry": "day1"
         }"#;
-        
+
         let req: BacktestRequest = serde_json::from_str(json).unwrap();
         assert_eq!(req.market, "kospi");
         assert_eq!(req.filter_preset, "conservative");
@@ -435,10 +468,10 @@ mod tests {
                 "min_listing_months": 13
             }
         }"#;
-        
+
         let req: BacktestRequest = serde_json::from_str(json).unwrap();
         assert_eq!(req.filter_preset, "custom");
-        
+
         let filter = req.custom_filter.unwrap();
         assert_eq!(filter.market_cap_top_n, Some(500));
         assert_eq!(filter.min_avg_trading_value, Some(10));
@@ -457,7 +490,7 @@ mod tests {
                 "market_cap_top_n": 200
             }
         }"#;
-        
+
         let req: BacktestRequest = serde_json::from_str(json).unwrap();
         let filter = req.custom_filter.unwrap();
         assert_eq!(filter.market_cap_top_n, Some(200));
@@ -472,7 +505,7 @@ mod tests {
             min_avg_trading_value: Some(10),
             min_listing_months: Some(13),
         };
-        
+
         let json = serde_json::to_string(&filter).unwrap();
         assert!(json.contains("500"));
         assert!(json.contains("market_cap_top_n"));
@@ -483,7 +516,7 @@ mod tests {
         let resp = BacktestJobResponse {
             job_id: "test-123".to_string(),
         };
-        
+
         let json = serde_json::to_string(&resp).unwrap();
         assert!(json.contains("test-123"));
     }
@@ -496,7 +529,7 @@ mod tests {
             progress: 0.5,
             message: Some("Halfway done".to_string()),
         };
-        
+
         let json = serde_json::to_string(&progress).unwrap();
         assert!(json.contains("test-123"));
         assert!(json.contains("running"));
@@ -512,7 +545,7 @@ mod tests {
             progress: 1.0,
             message: None,
         };
-        
+
         let json = serde_json::to_string(&progress).unwrap();
         assert!(json.contains("test-456"));
         assert!(json.contains("completed"));
@@ -523,7 +556,7 @@ mod tests {
         let config = SelectionConfig::Single {
             method: "momentum".to_string(),
         };
-        
+
         let json = serde_json::to_string(&config).unwrap();
         assert!(json.contains("\"type\":\"single\""));
         assert!(json.contains("\"method\":\"momentum\""));
@@ -533,7 +566,7 @@ mod tests {
     fn test_selection_config_single_deserialization() {
         let json = r#"{"type": "single", "method": "volume_breakout"}"#;
         let config: SelectionConfig = serde_json::from_str(json).unwrap();
-        
+
         match config {
             SelectionConfig::Single { method } => assert_eq!(method, "volume_breakout"),
             _ => panic!("Expected Single variant"),
@@ -548,7 +581,7 @@ mod tests {
                 EnsembleMethodConfig::new("volume_breakout", 0.4),
             ],
         };
-        
+
         let json = serde_json::to_string(&config).unwrap();
         assert!(json.contains("\"type\":\"ensemble\""));
         assert!(json.contains("\"methods\""));
@@ -566,9 +599,9 @@ mod tests {
                 {"method": "foreign_flow", "weight": 0.2, "params": {"lookback_days": 10}}
             ]
         }"#;
-        
+
         let config: SelectionConfig = serde_json::from_str(json).unwrap();
-        
+
         match config {
             SelectionConfig::Ensemble { methods } => {
                 assert_eq!(methods.len(), 3);
@@ -600,9 +633,9 @@ mod tests {
                 EnsembleMethodConfig::new("volume_breakout", 2.0),
             ],
         };
-        
+
         config.normalize();
-        
+
         if let SelectionConfig::Ensemble { methods } = config {
             assert!((methods[0].weight - 0.6).abs() < 0.001);
             assert!((methods[1].weight - 0.4).abs() < 0.001);
@@ -617,9 +650,9 @@ mod tests {
                 EnsembleMethodConfig::new("volume_breakout", 0.3),
             ],
         };
-        
+
         config.normalize();
-        
+
         if let SelectionConfig::Ensemble { methods } = config {
             assert!((methods[0].weight - 0.7).abs() < 0.001);
             assert!((methods[1].weight - 0.3).abs() < 0.001);
@@ -632,7 +665,7 @@ mod tests {
             method: "momentum".to_string(),
         };
         assert!(config.is_valid());
-        
+
         let empty = SelectionConfig::Single {
             method: "".to_string(),
         };
@@ -645,17 +678,17 @@ mod tests {
             method: "not_a_real_method".to_string(),
         };
         assert!(!invalid.is_valid());
-        
+
         let typo = SelectionConfig::Single {
             method: "momemtum".to_string(),
         };
         assert!(!typo.is_valid());
-        
+
         let unknown = SelectionConfig::Single {
             method: "unknown_strategy".to_string(),
         };
         assert!(!unknown.is_valid());
-        
+
         let gibberish = SelectionConfig::Single {
             method: "asdf1234".to_string(),
         };
@@ -671,15 +704,15 @@ mod tests {
             ],
         };
         assert!(valid.is_valid());
-        
+
         let empty_methods = SelectionConfig::Ensemble { methods: vec![] };
         assert!(!empty_methods.is_valid());
-        
+
         let negative_weight = SelectionConfig::Ensemble {
             methods: vec![EnsembleMethodConfig::new("momentum", -0.5)],
         };
         assert!(!negative_weight.is_valid());
-        
+
         let invalid_method = SelectionConfig::Ensemble {
             methods: vec![EnsembleMethodConfig::new("invalid_method", 1.0)],
         };
@@ -701,7 +734,7 @@ mod tests {
     fn test_selection_config_method_names() {
         let single = SelectionConfig::single("momentum");
         assert_eq!(single.method_names(), vec!["momentum"]);
-        
+
         let ensemble = SelectionConfig::ensemble(vec![
             EnsembleMethodConfig::new("momentum", 0.5),
             EnsembleMethodConfig::new("foreign_flow", 0.5),
@@ -713,10 +746,8 @@ mod tests {
     fn test_selection_config_is_ensemble() {
         let single = SelectionConfig::single("momentum");
         assert!(!single.is_ensemble());
-        
-        let ensemble = SelectionConfig::ensemble(vec![
-            EnsembleMethodConfig::new("momentum", 1.0),
-        ]);
+
+        let ensemble = SelectionConfig::ensemble(vec![EnsembleMethodConfig::new("momentum", 1.0)]);
         assert!(ensemble.is_ensemble());
     }
 
@@ -727,7 +758,7 @@ mod tests {
             "metric": "net_buy_value",
             "top_n": 20
         });
-        
+
         let config = EnsembleMethodConfig::with_params("foreign_flow", 0.5, params.clone());
         assert_eq!(config.method, "foreign_flow");
         assert!((config.weight - 0.5).abs() < 0.001);
@@ -747,10 +778,10 @@ mod tests {
                 "method": "volume_breakout"
             }
         }"#;
-        
+
         let req: BacktestRequest = serde_json::from_str(json).unwrap();
         assert!(req.selection_config.is_some());
-        
+
         let config = req.selection_config.unwrap();
         match config {
             SelectionConfig::Single { method } => assert_eq!(method, "volume_breakout"),
@@ -775,14 +806,17 @@ mod tests {
                 ]
             }
         }"#;
-        
+
         let req: BacktestRequest = serde_json::from_str(json).unwrap();
         assert!(req.selection_config.is_some());
-        
+
         let config = req.selection_config.unwrap();
         assert!(config.is_valid());
         assert!(config.is_ensemble());
-        assert_eq!(config.method_names(), vec!["momentum", "volume_breakout", "random"]);
+        assert_eq!(
+            config.method_names(),
+            vec!["momentum", "volume_breakout", "random"]
+        );
     }
 
     #[test]
@@ -794,7 +828,7 @@ mod tests {
             "selection": "momentum",
             "entry": "day1"
         }"#;
-        
+
         let req: BacktestRequest = serde_json::from_str(json).unwrap();
         assert!(req.selection_config.is_none());
         assert_eq!(req.selection, "momentum");
@@ -803,11 +837,11 @@ mod tests {
     #[test]
     fn test_trading_value_unit_conversion_constant() {
         assert_eq!(HUNDRED_MILLION_KRW, 100_000_000);
-        
+
         let ten_eok = 10_i64;
         let expected_krw = 1_000_000_000_i64;
         assert_eq!(ten_eok * HUNDRED_MILLION_KRW, expected_krw);
-        
+
         let fifty_eok = 50_i64;
         let expected_krw_50 = 5_000_000_000_i64;
         assert_eq!(fifty_eok * HUNDRED_MILLION_KRW, expected_krw_50);
@@ -820,13 +854,13 @@ mod tests {
             min_avg_trading_value: Some(10),
             min_listing_months: Some(13),
         };
-        
+
         assert_eq!(filter.min_avg_trading_value, Some(10));
-        
+
         if let Some(value_in_eok) = filter.min_avg_trading_value {
             filter.min_avg_trading_value = Some(value_in_eok * HUNDRED_MILLION_KRW);
         }
-        
+
         assert_eq!(filter.min_avg_trading_value, Some(1_000_000_000));
     }
 
@@ -870,7 +904,7 @@ mod tests {
             "selection": "mean_reversion",
             "entry": "day1"
         }"#;
-        
+
         let req: BacktestRequest = serde_json::from_str(json).unwrap();
         assert_eq!(req.selection, "mean_reversion");
     }
@@ -884,7 +918,7 @@ mod tests {
             "selection": "low_volatility",
             "entry": "gapdown"
         }"#;
-        
+
         let req: BacktestRequest = serde_json::from_str(json).unwrap();
         assert_eq!(req.selection, "low_volatility");
     }
@@ -902,10 +936,10 @@ mod tests {
                 "method": "mean_reversion"
             }
         }"#;
-        
+
         let req: BacktestRequest = serde_json::from_str(json).unwrap();
         assert!(req.selection_config.is_some());
-        
+
         let config = req.selection_config.unwrap();
         match config {
             SelectionConfig::Single { method } => assert_eq!(method, "mean_reversion"),
@@ -930,16 +964,19 @@ mod tests {
                 ]
             }
         }"#;
-        
+
         let req: BacktestRequest = serde_json::from_str(json).unwrap();
         assert!(req.selection_config.is_some());
-        
+
         let config = req.selection_config.unwrap();
         assert!(config.is_valid());
         assert!(config.is_ensemble());
-        assert_eq!(config.method_names(), vec!["mean_reversion", "relative_strength", "momentum"]);
+        assert_eq!(
+            config.method_names(),
+            vec!["mean_reversion", "relative_strength", "momentum"]
+        );
     }
-    
+
     #[test]
     fn test_selection_config_is_valid_with_aliases() {
         let with_volume = SelectionConfig::Ensemble {
@@ -949,7 +986,7 @@ mod tests {
             ],
         };
         assert!(with_volume.is_valid());
-        
+
         let with_volumebreakout = SelectionConfig::Ensemble {
             methods: vec![
                 EnsembleMethodConfig::new("volumebreakout", 0.5),
@@ -957,7 +994,7 @@ mod tests {
             ],
         };
         assert!(with_volumebreakout.is_valid());
-        
+
         let with_meanreversion = SelectionConfig::Ensemble {
             methods: vec![
                 EnsembleMethodConfig::new("meanreversion", 0.5),
@@ -966,23 +1003,26 @@ mod tests {
         };
         assert!(with_meanreversion.is_valid());
     }
-    
+
     #[test]
     fn test_selection_config_invalid_method_rejects() {
         let typo = SelectionConfig::Ensemble {
             methods: vec![EnsembleMethodConfig::new("momemtum", 1.0)],
         };
         assert!(!typo.is_valid());
-        
+
         let unknown = SelectionConfig::Ensemble {
             methods: vec![EnsembleMethodConfig::new("unknown_method", 1.0)],
         };
         assert!(!unknown.is_valid());
     }
-    
+
     #[test]
     fn test_foreign_flow_single_mode_detection() {
-        fn is_foreign_flow_single_mode(selection: &str, selection_config: &Option<SelectionConfig>) -> bool {
+        fn is_foreign_flow_single_mode(
+            selection: &str,
+            selection_config: &Option<SelectionConfig>,
+        ) -> bool {
             if let Some(config) = selection_config {
                 if let SelectionConfig::Single { method } = config {
                     let method_lower = method.to_lowercase();
@@ -994,34 +1034,40 @@ mod tests {
                 selection_lower == "foreign_flow" || selection_lower == "foreignflow"
             }
         }
-        
+
         assert!(is_foreign_flow_single_mode("foreign_flow", &None));
         assert!(is_foreign_flow_single_mode("foreignflow", &None));
         assert!(is_foreign_flow_single_mode("FOREIGN_FLOW", &None));
         assert!(is_foreign_flow_single_mode("ForeignFlow", &None));
-        
+
         assert!(!is_foreign_flow_single_mode("momentum", &None));
         assert!(!is_foreign_flow_single_mode("volume_breakout", &None));
-        
+
         let single_foreign = Some(SelectionConfig::Single {
             method: "foreign_flow".to_string(),
         });
         assert!(is_foreign_flow_single_mode("momentum", &single_foreign));
-        
+
         let single_momentum = Some(SelectionConfig::Single {
             method: "momentum".to_string(),
         });
-        assert!(!is_foreign_flow_single_mode("foreign_flow", &single_momentum));
-        
+        assert!(!is_foreign_flow_single_mode(
+            "foreign_flow",
+            &single_momentum
+        ));
+
         let ensemble_with_foreign = Some(SelectionConfig::Ensemble {
             methods: vec![
                 EnsembleMethodConfig::new("momentum", 0.5),
                 EnsembleMethodConfig::new("foreign_flow", 0.5),
             ],
         });
-        assert!(!is_foreign_flow_single_mode("foreign_flow", &ensemble_with_foreign));
+        assert!(!is_foreign_flow_single_mode(
+            "foreign_flow",
+            &ensemble_with_foreign
+        ));
     }
-    
+
     #[test]
     fn test_foreign_flow_allowed_in_ensemble() {
         let ensemble = SelectionConfig::Ensemble {
@@ -1035,7 +1081,7 @@ mod tests {
         assert!(ensemble.is_ensemble());
         assert!(ensemble.method_names().contains(&"foreign_flow"));
     }
-    
+
     fn validate_foreign_flow_not_in_single_mode(
         selection: &str,
         selection_config: &Option<SelectionConfig>,
@@ -1059,20 +1105,20 @@ mod tests {
         }
         Ok(())
     }
-    
+
     #[test]
     fn test_foreign_flow_single_selection_config_rejected() {
         let config = Some(SelectionConfig::Single {
             method: "foreign_flow".to_string(),
         });
-        
+
         let result = validate_foreign_flow_not_in_single_mode("momentum", &config);
         assert!(result.is_err());
         let err = result.unwrap_err();
         assert!(err.contains("foreign_flow selection is only available in ensemble mode"));
         assert!(err.contains("type='ensemble'"));
     }
-    
+
     #[test]
     fn test_foreign_flow_in_selection_field_rejected() {
         let result = validate_foreign_flow_not_in_single_mode("foreign_flow", &None);
@@ -1080,17 +1126,17 @@ mod tests {
         let err = result.unwrap_err();
         assert!(err.contains("foreign_flow selection is only available in ensemble mode"));
         assert!(err.contains("type='ensemble'"));
-        
+
         let result_no_underscore = validate_foreign_flow_not_in_single_mode("foreignflow", &None);
         assert!(result_no_underscore.is_err());
-        
+
         let result_uppercase = validate_foreign_flow_not_in_single_mode("FOREIGN_FLOW", &None);
         assert!(result_uppercase.is_err());
-        
+
         let result_mixed_case = validate_foreign_flow_not_in_single_mode("ForeignFlow", &None);
         assert!(result_mixed_case.is_err());
     }
-    
+
     #[test]
     fn test_foreign_flow_ensemble_mode_not_rejected() {
         let ensemble_config = Some(SelectionConfig::Ensemble {
@@ -1099,33 +1145,39 @@ mod tests {
                 EnsembleMethodConfig::new("foreign_flow", 0.5),
             ],
         });
-        
+
         let result = validate_foreign_flow_not_in_single_mode("foreign_flow", &ensemble_config);
-        assert!(result.is_ok(), "Ensemble mode with foreign_flow should be allowed");
+        assert!(
+            result.is_ok(),
+            "Ensemble mode with foreign_flow should be allowed"
+        );
     }
-    
+
     #[test]
     fn test_other_methods_single_mode_allowed() {
         let single_momentum = Some(SelectionConfig::Single {
             method: "momentum".to_string(),
         });
-        
+
         let result = validate_foreign_flow_not_in_single_mode("momentum", &single_momentum);
         assert!(result.is_ok(), "Momentum in single mode should be allowed");
-        
+
         let single_volume = Some(SelectionConfig::Single {
             method: "volume_breakout".to_string(),
         });
-        
+
         let result2 = validate_foreign_flow_not_in_single_mode("volume_breakout", &single_volume);
-        assert!(result2.is_ok(), "Volume breakout in single mode should be allowed");
+        assert!(
+            result2.is_ok(),
+            "Volume breakout in single mode should be allowed"
+        );
     }
-    
+
     #[test]
     fn test_foreign_flow_validation_error_message_exact() {
         let result = validate_foreign_flow_not_in_single_mode("foreign_flow", &None);
         let err = result.unwrap_err();
-        
+
         assert_eq!(
             err,
             "foreign_flow selection is only available in ensemble mode. Use selection_config with type='ensemble' instead."

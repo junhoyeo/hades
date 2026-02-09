@@ -3,9 +3,9 @@
 //! Provides a unified `AppError` type that integrates with Axum's response system.
 
 use axum::{
+    Json,
     http::StatusCode,
     response::{IntoResponse, Response},
-    Json,
 };
 use serde::Serialize;
 use thiserror::Error;
@@ -94,7 +94,7 @@ impl AppError {
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let status = self.status_code();
-        
+
         // Log server errors
         if status.is_server_error() {
             tracing::error!("Server error: {:?}", self);

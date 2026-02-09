@@ -6,7 +6,7 @@ use krx_data::ParquetDataProvider;
 use sqlx::SqlitePool;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tokio::sync::{broadcast, RwLock};
+use tokio::sync::{RwLock, broadcast};
 
 /// Shared application state.
 ///
@@ -43,7 +43,7 @@ pub struct WsMessage {
 
 impl AppState {
     pub fn new(
-        db: SqlitePool, 
+        db: SqlitePool,
         stock_names: HashMap<String, String>,
         data_provider: ParquetDataProvider,
     ) -> Self {
@@ -168,7 +168,10 @@ mod tests {
     #[tokio::test]
     async fn test_get_stock_name() {
         let state = create_test_state().await;
-        assert_eq!(state.get_stock_name("005930"), Some(&"삼성전자".to_string()));
+        assert_eq!(
+            state.get_stock_name("005930"),
+            Some(&"삼성전자".to_string())
+        );
         assert_eq!(state.get_stock_name("999999"), None);
     }
 

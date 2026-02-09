@@ -1,13 +1,13 @@
 //! Strategy endpoints for listing and viewing backtest results.
 
+use crate::{error::AppError, state::AppState};
 use axum::{
+    Json, Router,
     extract::{Path, Query, State},
     routing::get,
-    Json, Router,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
-use crate::{error::AppError, state::AppState};
 
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 pub struct StrategyResult {
@@ -77,8 +77,12 @@ impl From<StrategyResult> for StrategyResultResponse {
             avg_loss: r.avg_loss,
             best_trade: r.best_trade,
             worst_trade: r.worst_trade,
-            custom_filter: r.custom_filter_json.and_then(|s| serde_json::from_str(&s).ok()),
-            selection_config: r.selection_config_json.and_then(|s| serde_json::from_str(&s).ok()),
+            custom_filter: r
+                .custom_filter_json
+                .and_then(|s| serde_json::from_str(&s).ok()),
+            selection_config: r
+                .selection_config_json
+                .and_then(|s| serde_json::from_str(&s).ok()),
         }
     }
 }
@@ -131,32 +135,38 @@ async fn list_strategies(
     Query(query): Query<StrategiesQuery>,
 ) -> Result<Json<Vec<StrategyResultResponse>>, AppError> {
     let pool = &state.db;
-    
+
     let valid_sort_fields = [
-        "total_return", "win_rate", "avg_win", "avg_loss", 
-        "max_win", "max_loss", "num_trades"
+        "total_return",
+        "win_rate",
+        "avg_win",
+        "avg_loss",
+        "max_win",
+        "max_loss",
+        "num_trades",
     ];
-    
+
     let sort_col = match query.sort_by.as_deref() {
         Some("best_trade") => "max_win",
         Some("worst_trade") => "max_loss",
         Some(col) if valid_sort_fields.contains(&col) => col,
         _ => "total_return",
     };
-    
+
     let sort_ord = match query.sort_order.as_deref() {
         Some("asc") => "ASC",
         _ => "DESC",
     };
-    
+
     let mut conditions = Vec::new();
     let mut params: Vec<String> = Vec::new();
-    
+
     if let Some(market) = &query.market
-        && market != "all" {
-            conditions.push("UPPER(market_filter) = UPPER(?)");
-            params.push(market.clone());
-        }
+        && market != "all"
+    {
+        conditions.push("UPPER(market_filter) = UPPER(?)");
+        params.push(market.clone());
+    }
     if let Some(fp) = &query.filter_preset {
         conditions.push("filter_preset = ?");
         params.push(fp.clone());
@@ -173,13 +183,13 @@ async fn list_strategies(
         conditions.push("entry_method = ?");
         params.push(ent.clone());
     }
-    
+
     let where_clause = if conditions.is_empty() {
         String::new()
     } else {
         format!(" WHERE {}", conditions.join(" AND "))
     };
-    
+
     let sql = format!(
         r#"SELECT 
             id,
@@ -202,17 +212,17 @@ async fn list_strategies(
         ORDER BY {} {}"#,
         where_clause, sort_col, sort_ord
     );
-    
+
     let mut sqlx_query = sqlx::query_as::<_, StrategyResult>(&sql);
     for param in params {
         sqlx_query = sqlx_query.bind(param);
     }
-    
+
     let results: Vec<StrategyResult> = sqlx_query
         .fetch_all(pool)
         .await
         .map_err(|e| AppError::Internal(format!("Database error: {}", e)))?;
-    
+
     Ok(Json(results.into_iter().map(Into::into).collect()))
 }
 
@@ -221,7 +231,7 @@ async fn get_strategy(
     Path(id): Path<String>,
 ) -> Result<Json<StrategyDetail>, AppError> {
     let pool = &state.db;
-    
+
     let result = sqlx::query_as::<_, StrategyResult>(
         r#"SELECT 
             id,
@@ -241,7 +251,7 @@ async fn get_strategy(
             custom_filter AS custom_filter_json,
             selection_config AS selection_config_json
         FROM backtest_results 
-        WHERE id = ? OR job_id = ?"#
+        WHERE id = ? OR job_id = ?"#,
     )
     .bind(&id)
     .bind(&id)
@@ -249,7 +259,7 @@ async fn get_strategy(
     .await
     .map_err(|e| AppError::Internal(format!("Database error: {}", e)))?
     .ok_or_else(|| AppError::NotFound(format!("Strategy {} not found", id)))?;
-    
+
     let trades = sqlx::query_as::<_, TradeLog>(
         r#"SELECT 
             period_label,
@@ -264,20 +274,23 @@ async fn get_strategy(
             pnl_pct
         FROM trade_logs 
         WHERE result_id = ? 
-        ORDER BY entry_date"#
+        ORDER BY entry_date"#,
     )
     .bind(&result.id)
     .fetch_all(pool)
     .await
     .map_err(|e| AppError::Internal(format!("Database error: {}", e)))?;
-    
-    Ok(Json(StrategyDetail { result: result.into(), trades }))
+
+    Ok(Json(StrategyDetail {
+        result: result.into(),
+        trades,
+    }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn test_strategy_result_serialization() {
         let result = StrategyResult {
@@ -298,13 +311,13 @@ mod tests {
             custom_filter_json: None,
             selection_config_json: None,
         };
-        
+
         let json = serde_json::to_string(&result).unwrap();
         assert!(json.contains("test-123"));
         assert!(json.contains("momentum"));
         assert!(json.contains("0.25"));
     }
-    
+
     #[test]
     fn test_trade_log_serialization() {
         let trade = TradeLog {
@@ -319,13 +332,13 @@ mod tests {
             shares: 100,
             return_pct: 0.0714,
         };
-        
+
         let json = serde_json::to_string(&trade).unwrap();
         assert!(json.contains("005930"));
         assert!(json.contains("삼성전자"));
         assert!(json.contains("20240102"));
     }
-    
+
     #[test]
     fn test_strategies_query_defaults() {
         let query: StrategiesQuery = serde_json::from_str("{}").unwrap();
@@ -333,17 +346,18 @@ mod tests {
         assert!(query.sort_order.is_none());
         assert!(query.market.is_none());
     }
-    
+
     #[test]
     fn test_strategies_query_with_params() {
         let query: StrategiesQuery = serde_json::from_str(
-            r#"{"sort_by": "win_rate", "sort_order": "desc", "market": "kospi"}"#
-        ).unwrap();
+            r#"{"sort_by": "win_rate", "sort_order": "desc", "market": "kospi"}"#,
+        )
+        .unwrap();
         assert_eq!(query.sort_by, Some("win_rate".to_string()));
         assert_eq!(query.sort_order, Some("desc".to_string()));
         assert_eq!(query.market, Some("kospi".to_string()));
     }
-    
+
     #[test]
     fn test_strategy_detail_serialization() {
         let result = StrategyResult {
@@ -364,23 +378,24 @@ mod tests {
             custom_filter_json: None,
             selection_config_json: None,
         };
-        
-        let trades = vec![
-            TradeLog {
-                period_label: Some("2024-01".to_string()),
-                symbol: "005930".to_string(),
-                stock_name: Some("삼성전자".to_string()),
-                signal: Some(0.9),
-                entry_date: 20240102,
-                entry_price: 70000.0,
-                exit_date: 20240131,
-                exit_price: 77000.0,
-                shares: 100,
-                return_pct: 0.10,
-            },
-        ];
-        
-        let detail = StrategyDetail { result: result.into(), trades };
+
+        let trades = vec![TradeLog {
+            period_label: Some("2024-01".to_string()),
+            symbol: "005930".to_string(),
+            stock_name: Some("삼성전자".to_string()),
+            signal: Some(0.9),
+            entry_date: 20240102,
+            entry_price: 70000.0,
+            exit_date: 20240131,
+            exit_price: 77000.0,
+            shares: 100,
+            return_pct: 0.10,
+        }];
+
+        let detail = StrategyDetail {
+            result: result.into(),
+            trades,
+        };
         let json = serde_json::to_string(&detail).unwrap();
         assert!(json.contains("test-123"));
         assert!(json.contains("trades"));

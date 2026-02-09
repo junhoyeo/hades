@@ -189,20 +189,18 @@ impl ParquetDataProvider {
         let file = File::open(&path)?;
 
         // Create reader
-        let builder = ParquetRecordBatchReaderBuilder::try_new(file).map_err(|e| {
-            DataError::parse(format!("Failed to read Parquet file: {}", e))
-        })?;
+        let builder = ParquetRecordBatchReaderBuilder::try_new(file)
+            .map_err(|e| DataError::parse(format!("Failed to read Parquet file: {}", e)))?;
 
-        let reader = builder.build().map_err(|e| {
-            DataError::parse(format!("Failed to build Parquet reader: {}", e))
-        })?;
+        let reader = builder
+            .build()
+            .map_err(|e| DataError::parse(format!("Failed to build Parquet reader: {}", e)))?;
 
         // Read all record batches and convert to OHLCV
         let mut bars = Vec::new();
         for batch_result in reader {
-            let batch = batch_result.map_err(|e| {
-                DataError::parse(format!("Failed to read record batch: {}", e))
-            })?;
+            let batch = batch_result
+                .map_err(|e| DataError::parse(format!("Failed to read record batch: {}", e)))?;
 
             let batch_bars = self.parse_record_batch(&batch)?;
             bars.extend(batch_bars);
@@ -260,7 +258,9 @@ impl ParquetDataProvider {
             let mut bar = OHLCV::new(date, open, high, low, close, volume);
 
             // Set amount if column exists and value is not null
-            if let Some(ref amount_arr) = amount_col && !amount_arr.is_null(i) {
+            if let Some(ref amount_arr) = amount_col
+                && !amount_arr.is_null(i)
+            {
                 bar = bar.with_amount(amount_arr.value(i));
             }
 
@@ -308,9 +308,7 @@ impl ParquetDataProvider {
         col.as_any()
             .downcast_ref::<Int64Array>()
             .map(|arr| Arc::new(arr.clone()))
-            .ok_or_else(|| {
-                DataError::invalid_format(format!("Column '{}' is not INT64", name))
-            })
+            .ok_or_else(|| DataError::invalid_format(format!("Column '{}' is not INT64", name)))
     }
 
     /// Tries to get an INT64 column from the record batch, returning None if not found.
@@ -643,7 +641,9 @@ mod tests {
     async fn test_load_symbol() {
         let temp_dir = TempDir::new().unwrap();
         let (dates, opens, highs, lows, closes, volumes) = sample_data();
-        create_test_parquet(&temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes);
+        create_test_parquet(
+            &temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes,
+        );
 
         let mut provider = ParquetDataProvider::new(temp_dir.path());
         let samsung = Symbol::new("005930");
@@ -672,7 +672,9 @@ mod tests {
     async fn test_get_ohlcv_cached() {
         let temp_dir = TempDir::new().unwrap();
         let (dates, opens, highs, lows, closes, volumes) = sample_data();
-        create_test_parquet(&temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes);
+        create_test_parquet(
+            &temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes,
+        );
 
         let mut provider = ParquetDataProvider::new(temp_dir.path());
         let samsung = Symbol::new("005930");
@@ -681,7 +683,10 @@ mod tests {
         provider.load_symbol(&samsung).await.unwrap();
 
         // Get OHLCV data
-        let bars = provider.get_ohlcv(&samsung, 20250102, 20250108).await.unwrap();
+        let bars = provider
+            .get_ohlcv(&samsung, 20250102, 20250108)
+            .await
+            .unwrap();
         assert_eq!(bars.len(), 5);
 
         // Check first bar
@@ -701,14 +706,19 @@ mod tests {
     async fn test_get_ohlcv_date_range() {
         let temp_dir = TempDir::new().unwrap();
         let (dates, opens, highs, lows, closes, volumes) = sample_data();
-        create_test_parquet(&temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes);
+        create_test_parquet(
+            &temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes,
+        );
 
         let mut provider = ParquetDataProvider::new(temp_dir.path());
         let samsung = Symbol::new("005930");
         provider.load_symbol(&samsung).await.unwrap();
 
         // Get subset by date range
-        let bars = provider.get_ohlcv(&samsung, 20250103, 20250106).await.unwrap();
+        let bars = provider
+            .get_ohlcv(&samsung, 20250103, 20250106)
+            .await
+            .unwrap();
         assert_eq!(bars.len(), 2);
         assert_eq!(bars[0].date, 20250103);
         assert_eq!(bars[1].date, 20250106);
@@ -718,7 +728,9 @@ mod tests {
     async fn test_get_ohlcv_no_data_in_range() {
         let temp_dir = TempDir::new().unwrap();
         let (dates, opens, highs, lows, closes, volumes) = sample_data();
-        create_test_parquet(&temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes);
+        create_test_parquet(
+            &temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes,
+        );
 
         let mut provider = ParquetDataProvider::new(temp_dir.path());
         let samsung = Symbol::new("005930");
@@ -734,9 +746,15 @@ mod tests {
     async fn test_list_symbols() {
         let temp_dir = TempDir::new().unwrap();
         let (dates, opens, highs, lows, closes, volumes) = sample_data();
-        create_test_parquet(&temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes);
-        create_test_parquet(&temp_dir, "000660", &dates, &opens, &highs, &lows, &closes, &volumes);
-        create_test_parquet(&temp_dir, "035420", &dates, &opens, &highs, &lows, &closes, &volumes);
+        create_test_parquet(
+            &temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes,
+        );
+        create_test_parquet(
+            &temp_dir, "000660", &dates, &opens, &highs, &lows, &closes, &volumes,
+        );
+        create_test_parquet(
+            &temp_dir, "035420", &dates, &opens, &highs, &lows, &closes, &volumes,
+        );
 
         // Create non-Parquet file (should be ignored)
         let _ = fs::File::create(temp_dir.path().join("readme.txt"));
@@ -818,7 +836,10 @@ mod tests {
         let samsung = Symbol::new("005930");
         provider.load_symbol(&samsung).await.unwrap();
 
-        let bars = provider.get_ohlcv(&samsung, 20250101, 20250131).await.unwrap();
+        let bars = provider
+            .get_ohlcv(&samsung, 20250101, 20250131)
+            .await
+            .unwrap();
         assert_eq!(bars.len(), 2);
         assert_eq!(bars[0].amount, 70500000000);
         assert_eq!(bars[1].amount, 85800000000);
@@ -835,13 +856,18 @@ mod tests {
         let closes = vec![72000, 70500, 72500];
         let volumes = vec![1100000, 1000000, 1500000];
 
-        create_test_parquet(&temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes);
+        create_test_parquet(
+            &temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes,
+        );
 
         let mut provider = ParquetDataProvider::new(temp_dir.path());
         let samsung = Symbol::new("005930");
         provider.load_symbol(&samsung).await.unwrap();
 
-        let bars = provider.get_ohlcv(&samsung, 20250101, 20250131).await.unwrap();
+        let bars = provider
+            .get_ohlcv(&samsung, 20250101, 20250131)
+            .await
+            .unwrap();
 
         // Should be sorted by date
         assert_eq!(bars.len(), 3);
@@ -861,13 +887,18 @@ mod tests {
         let closes = vec![70500, 70500];
         let volumes = vec![1000000, 1000000];
 
-        create_test_parquet(&temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes);
+        create_test_parquet(
+            &temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes,
+        );
 
         let mut provider = ParquetDataProvider::new(temp_dir.path());
         let samsung = Symbol::new("005930");
         provider.load_symbol(&samsung).await.unwrap();
 
-        let bars = provider.get_ohlcv(&samsung, 20250101, 20250131).await.unwrap();
+        let bars = provider
+            .get_ohlcv(&samsung, 20250101, 20250131)
+            .await
+            .unwrap();
 
         // Only the valid bar should be included
         assert_eq!(bars.len(), 1);
@@ -884,7 +915,9 @@ mod tests {
     async fn test_has_symbol() {
         let temp_dir = TempDir::new().unwrap();
         let (dates, opens, highs, lows, closes, volumes) = sample_data();
-        create_test_parquet(&temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes);
+        create_test_parquet(
+            &temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes,
+        );
 
         let provider = ParquetDataProvider::new(temp_dir.path());
 
@@ -899,8 +932,12 @@ mod tests {
     async fn test_multiple_symbols() {
         let temp_dir = TempDir::new().unwrap();
         let (dates, opens, highs, lows, closes, volumes) = sample_data();
-        create_test_parquet(&temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes);
-        create_test_parquet(&temp_dir, "000660", &dates, &opens, &highs, &lows, &closes, &volumes);
+        create_test_parquet(
+            &temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes,
+        );
+        create_test_parquet(
+            &temp_dir, "000660", &dates, &opens, &highs, &lows, &closes, &volumes,
+        );
 
         let mut provider = ParquetDataProvider::new(temp_dir.path());
 
@@ -928,7 +965,9 @@ mod tests {
     async fn test_get_ohlcv_not_loaded() {
         let temp_dir = TempDir::new().unwrap();
         let (dates, opens, highs, lows, closes, volumes) = sample_data();
-        create_test_parquet(&temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes);
+        create_test_parquet(
+            &temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes,
+        );
 
         let provider = ParquetDataProvider::new(temp_dir.path());
         let samsung = Symbol::new("005930");
@@ -950,7 +989,9 @@ mod tests {
         let closes: Vec<i64> = vec![];
         let volumes: Vec<i64> = vec![];
 
-        create_test_parquet(&temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes);
+        create_test_parquet(
+            &temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes,
+        );
 
         let mut provider = ParquetDataProvider::new(temp_dir.path());
         let samsung = Symbol::new("005930");
@@ -968,19 +1009,27 @@ mod tests {
     async fn test_reload_symbol() {
         let temp_dir = TempDir::new().unwrap();
         let (dates, opens, highs, lows, closes, volumes) = sample_data();
-        create_test_parquet(&temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes);
+        create_test_parquet(
+            &temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes,
+        );
 
         let mut provider = ParquetDataProvider::new(temp_dir.path());
         let samsung = Symbol::new("005930");
 
         // Load symbol
         provider.load_symbol(&samsung).await.unwrap();
-        let bars1 = provider.get_ohlcv(&samsung, 20250102, 20250108).await.unwrap();
+        let bars1 = provider
+            .get_ohlcv(&samsung, 20250102, 20250108)
+            .await
+            .unwrap();
         assert_eq!(bars1.len(), 5);
 
         // Reload symbol (should replace cache)
         provider.load_symbol(&samsung).await.unwrap();
-        let bars2 = provider.get_ohlcv(&samsung, 20250102, 20250108).await.unwrap();
+        let bars2 = provider
+            .get_ohlcv(&samsung, 20250102, 20250108)
+            .await
+            .unwrap();
         assert_eq!(bars2.len(), 5);
 
         // Still only 1 symbol in cache
@@ -997,13 +1046,18 @@ mod tests {
         let closes = vec![70500];
         let volumes = vec![1000000];
 
-        create_test_parquet(&temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes);
+        create_test_parquet(
+            &temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes,
+        );
 
         let mut provider = ParquetDataProvider::new(temp_dir.path());
         let samsung = Symbol::new("005930");
         provider.load_symbol(&samsung).await.unwrap();
 
-        let bars = provider.get_ohlcv(&samsung, 20250101, 20250131).await.unwrap();
+        let bars = provider
+            .get_ohlcv(&samsung, 20250101, 20250131)
+            .await
+            .unwrap();
         assert_eq!(bars.len(), 1);
         assert_eq!(bars[0].date, 20250102);
         assert_eq!(bars[0].open, 70000);
@@ -1071,7 +1125,10 @@ mod tests {
         let result = provider.load_symbol(&samsung).await;
         assert!(result.is_ok());
 
-        let bars = provider.get_ohlcv(&samsung, 20250102, 20250108).await.unwrap();
+        let bars = provider
+            .get_ohlcv(&samsung, 20250102, 20250108)
+            .await
+            .unwrap();
         assert_eq!(bars.len(), 5);
 
         assert_eq!(bars[0].date, 20250102);
@@ -1086,13 +1143,18 @@ mod tests {
     async fn test_parquet_without_amount_defaults_to_zero() {
         let temp_dir = TempDir::new().unwrap();
         let (dates, opens, highs, lows, closes, volumes) = sample_data();
-        create_test_parquet(&temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes);
+        create_test_parquet(
+            &temp_dir, "005930", &dates, &opens, &highs, &lows, &closes, &volumes,
+        );
 
         let mut provider = ParquetDataProvider::new(temp_dir.path());
         let samsung = Symbol::new("005930");
         provider.load_symbol(&samsung).await.unwrap();
 
-        let bars = provider.get_ohlcv(&samsung, 20250101, 20250131).await.unwrap();
+        let bars = provider
+            .get_ohlcv(&samsung, 20250101, 20250131)
+            .await
+            .unwrap();
         // All amounts should be 0 (default) since the column wasn't present
         for bar in &bars {
             assert_eq!(bar.amount, 0);

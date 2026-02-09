@@ -2,8 +2,8 @@
 //!
 //! Provides connection pooling and schema initialization for backtest storage.
 
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::SqlitePool;
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use std::path::Path;
 use std::str::FromStr;
 
@@ -39,11 +39,12 @@ pub async fn create_pool(database_url: &str) -> AppResult<SqlitePool> {
     // Ensure parent directory exists
     if let Some(path) = database_url.strip_prefix("sqlite:")
         && let Some(parent) = Path::new(path).parent()
-            && !parent.exists() {
-                std::fs::create_dir_all(parent).map_err(|e| {
-                    AppError::internal(format!("Failed to create database directory: {}", e))
-                })?;
-            }
+        && !parent.exists()
+    {
+        std::fs::create_dir_all(parent).map_err(|e| {
+            AppError::internal(format!("Failed to create database directory: {}", e))
+        })?;
+    }
 
     let options = SqliteConnectOptions::from_str(database_url)
         .map_err(|e| AppError::internal(format!("Invalid database URL: {}", e)))?
@@ -212,7 +213,7 @@ pub async fn run_migrations(pool: &SqlitePool) -> AppResult<()> {
     add_column_if_not_exists(pool, "trade_logs", "period_label", "TEXT").await;
     add_column_if_not_exists(pool, "trade_logs", "stock_name", "TEXT").await;
     add_column_if_not_exists(pool, "trade_logs", "signal", "REAL").await;
-    
+
     add_column_if_not_exists(pool, "backtest_jobs", "market", "TEXT").await;
     add_column_if_not_exists(pool, "backtest_jobs", "filter_preset", "TEXT").await;
     add_column_if_not_exists(pool, "backtest_jobs", "rotation", "TEXT").await;
@@ -248,7 +249,7 @@ mod tests {
     #[tokio::test]
     async fn test_migrations_idempotent() {
         let pool = create_pool("sqlite::memory:").await.unwrap();
-        
+
         // Run migrations twice - should not fail
         run_migrations(&pool).await.unwrap();
         run_migrations(&pool).await.unwrap();

@@ -26,9 +26,9 @@ mod services;
 mod state;
 
 use axum::{
-    http::{header, Method},
-    routing::get,
     Json, Router,
+    http::{Method, header},
+    routing::get,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -55,7 +55,7 @@ struct SyncMetadata {
 /// Loads stock symbol to name mapping from metadata file.
 fn load_stock_names(data_dir: &std::path::Path) -> HashMap<String, String> {
     let metadata_path = data_dir.join("_sync_metadata.json");
-    
+
     match fs::read_to_string(&metadata_path) {
         Ok(content) => match serde_json::from_str::<SyncMetadata>(&content) {
             Ok(metadata) => {
@@ -157,7 +157,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Create database connection pool
     let pool = db::create_pool(&config.sqlite_url()).await?;
-    
+
     // Run database migrations
     db::run_migrations(&pool).await?;
 
@@ -194,10 +194,10 @@ mod tests {
     async fn create_test_app() -> Router {
         let pool = db::create_pool("sqlite::memory:").await.unwrap();
         db::run_migrations(&pool).await.unwrap();
-        
+
         let mut names = HashMap::new();
         names.insert("005930".to_string(), "삼성전자".to_string());
-        
+
         let data_provider = krx_data::ParquetDataProvider::new("./data/ohlcv");
         let state = AppState::new(pool, names, data_provider);
         let config = Config::default();

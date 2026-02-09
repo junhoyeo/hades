@@ -142,7 +142,11 @@ impl WalkForwardConfig {
     /// let config = WalkForwardConfig::with_step(12, 3, 1);
     /// assert_eq!(config.step_months, 1);
     /// ```
-    pub fn with_step(in_sample_months: usize, out_sample_months: usize, step_months: usize) -> Self {
+    pub fn with_step(
+        in_sample_months: usize,
+        out_sample_months: usize,
+        step_months: usize,
+    ) -> Self {
         Self {
             in_sample_months,
             out_sample_months,
@@ -256,15 +260,17 @@ impl WalkForwardConfig {
             let out_end = sorted_months[idx + self.in_sample_months + self.out_sample_months];
 
             if let Some(start_date) = self.start_date
-                && in_start < start_date {
-                    idx += self.step_months;
-                    continue;
-                }
+                && in_start < start_date
+            {
+                idx += self.step_months;
+                continue;
+            }
 
             if let Some(end_date) = self.end_date
-                && out_end > end_date {
-                    break;
-                }
+                && out_end > end_date
+            {
+                break;
+            }
 
             windows.push(WindowRange {
                 window_index: windows.len(),
@@ -277,9 +283,10 @@ impl WalkForwardConfig {
             idx += self.step_months;
 
             if let Some(max) = self.total_windows
-                && windows.len() >= max {
-                    break;
-                }
+                && windows.len() >= max
+            {
+                break;
+            }
         }
 
         windows
@@ -455,9 +462,11 @@ impl WalkForwardResult {
 
         // Calculate averages
         let avg_in_sample_return: f64 = windows.iter().map(|w| w.in_sample_return).sum::<f64>() / n;
-        let avg_out_sample_return: f64 = windows.iter().map(|w| w.out_sample_return).sum::<f64>() / n;
+        let avg_out_sample_return: f64 =
+            windows.iter().map(|w| w.out_sample_return).sum::<f64>() / n;
         let avg_in_sample_sharpe: f64 = windows.iter().map(|w| w.in_sample_sharpe).sum::<f64>() / n;
-        let avg_out_sample_sharpe: f64 = windows.iter().map(|w| w.out_sample_sharpe).sum::<f64>() / n;
+        let avg_out_sample_sharpe: f64 =
+            windows.iter().map(|w| w.out_sample_sharpe).sum::<f64>() / n;
 
         // Stability ratio: how well does IS performance translate to OOS
         let stability_ratio = if avg_in_sample_return.abs() < 1e-10 {
@@ -519,7 +528,9 @@ impl WalkForwardResult {
     /// - Average OOS Sharpe > 0
     #[inline]
     pub fn is_robust(&self) -> bool {
-        self.stability_ratio >= 0.5 && self.pct_positive_oos >= 0.5 && self.avg_out_sample_sharpe > 0.0
+        self.stability_ratio >= 0.5
+            && self.pct_positive_oos >= 0.5
+            && self.avg_out_sample_sharpe > 0.0
     }
 
     /// Returns true if the strategy shows signs of overfitting.
@@ -901,7 +912,8 @@ mod tests {
     fn test_generate_windows_with_duplicate_month_starts() {
         let config = WalkForwardConfig::new(3, 1);
         let months_with_dupes: Vec<i32> = vec![
-            20200101, 20200101, 20200201, 20200301, 20200301, 20200401, 20200501, 20200601, 20200701,
+            20200101, 20200101, 20200201, 20200301, 20200301, 20200401, 20200501, 20200601,
+            20200701,
         ];
 
         let windows = config.generate_windows(&months_with_dupes);
@@ -947,7 +959,8 @@ mod tests {
         assert_eq!(windows[0].in_sample_start, 20200101);
         assert_eq!(windows[0].out_sample_end, 20200501);
 
-        let config_first_of_month = WalkForwardConfig::new(3, 1).with_date_range(20200101, 20200501);
+        let config_first_of_month =
+            WalkForwardConfig::new(3, 1).with_date_range(20200101, 20200501);
         let windows_fom = config_first_of_month.generate_windows(&months);
         assert_eq!(windows.len(), windows_fom.len());
         assert_eq!(windows[0].out_sample_end, windows_fom[0].out_sample_end);
@@ -1057,18 +1070,14 @@ mod tests {
     #[test]
     fn test_walk_forward_result_from_windows_multiple() {
         let windows = vec![
-            WalkForwardWindow::new(0, 20200101, 20210101, 20210101, 20210401, 0.20, 1.5, 0.10, 1.0),
-            WalkForwardWindow::new(1, 20200401, 20210401, 20210401, 20210701, 0.30, 2.0, 0.15, 1.2),
             WalkForwardWindow::new(
-                2,
-                20200701,
-                20210701,
-                20210701,
-                20211001,
-                0.10,
-                0.8,
-                -0.05,
-                -0.3,
+                0, 20200101, 20210101, 20210101, 20210401, 0.20, 1.5, 0.10, 1.0,
+            ),
+            WalkForwardWindow::new(
+                1, 20200401, 20210401, 20210401, 20210701, 0.30, 2.0, 0.15, 1.2,
+            ),
+            WalkForwardWindow::new(
+                2, 20200701, 20210701, 20210701, 20211001, 0.10, 0.8, -0.05, -0.3,
             ),
         ];
         let result = WalkForwardResult::from_windows(windows);
@@ -1085,8 +1094,12 @@ mod tests {
     #[test]
     fn test_walk_forward_result_compounded_oos_return() {
         let windows = vec![
-            WalkForwardWindow::new(0, 20200101, 20210101, 20210101, 20210401, 0.20, 1.5, 0.10, 1.0),
-            WalkForwardWindow::new(1, 20200401, 20210401, 20210401, 20210701, 0.30, 2.0, 0.05, 0.8),
+            WalkForwardWindow::new(
+                0, 20200101, 20210101, 20210101, 20210401, 0.20, 1.5, 0.10, 1.0,
+            ),
+            WalkForwardWindow::new(
+                1, 20200401, 20210401, 20210401, 20210701, 0.30, 2.0, 0.05, 0.8,
+            ),
         ];
         let result = WalkForwardResult::from_windows(windows);
 
@@ -1097,8 +1110,12 @@ mod tests {
     #[test]
     fn test_walk_forward_result_is_robust() {
         let windows = vec![
-            WalkForwardWindow::new(0, 20200101, 20210101, 20210101, 20210401, 0.20, 1.5, 0.12, 0.9),
-            WalkForwardWindow::new(1, 20200401, 20210401, 20210401, 20210701, 0.30, 2.0, 0.15, 1.1),
+            WalkForwardWindow::new(
+                0, 20200101, 20210101, 20210101, 20210401, 0.20, 1.5, 0.12, 0.9,
+            ),
+            WalkForwardWindow::new(
+                1, 20200401, 20210401, 20210401, 20210701, 0.30, 2.0, 0.15, 1.1,
+            ),
         ];
         let result = WalkForwardResult::from_windows(windows);
 
@@ -1112,8 +1129,12 @@ mod tests {
     #[test]
     fn test_walk_forward_result_is_overfit() {
         let windows = vec![
-            WalkForwardWindow::new(0, 20200101, 20210101, 20210101, 20210401, 0.50, 2.5, 0.05, 0.3),
-            WalkForwardWindow::new(1, 20200401, 20210401, 20210401, 20210701, 0.60, 3.0, 0.02, 0.1),
+            WalkForwardWindow::new(
+                0, 20200101, 20210101, 20210101, 20210401, 0.50, 2.5, 0.05, 0.3,
+            ),
+            WalkForwardWindow::new(
+                1, 20200401, 20210401, 20210401, 20210701, 0.60, 3.0, 0.02, 0.1,
+            ),
         ];
         let result = WalkForwardResult::from_windows(windows);
 
@@ -1152,11 +1173,12 @@ mod tests {
             20200101, 20200201, 20200301, 20200401, 20200501, 20200601, 20200701,
         ];
 
-        let result = run_walk_forward_test(&config, &months, |is_start, is_end, oos_start, oos_end| {
-            // Simple mock executor
-            let _dates = (is_start, is_end, oos_start, oos_end);
-            (0.15, 1.2, 0.05, 0.8)
-        });
+        let result =
+            run_walk_forward_test(&config, &months, |is_start, is_end, oos_start, oos_end| {
+                // Simple mock executor
+                let _dates = (is_start, is_end, oos_start, oos_end);
+                (0.15, 1.2, 0.05, 0.8)
+            });
 
         assert_eq!(result.num_windows, 3);
         assert!((result.avg_in_sample_return - 0.15).abs() < 1e-10);
@@ -1186,9 +1208,7 @@ mod tests {
     #[test]
     fn test_run_walk_forward_test_sequential_matches_parallel() {
         let config = WalkForwardConfig::new(2, 1); // 2-month IS, 1-month OOS
-        let months: Vec<i32> = vec![
-            20200101, 20200201, 20200301, 20200401, 20200501, 20200601,
-        ];
+        let months: Vec<i32> = vec![20200101, 20200201, 20200301, 20200401, 20200501, 20200601];
 
         let mock_executor = |is_start: i32, _is_end: i32, _oos_start: i32, _oos_end: i32| {
             // Deterministic based on is_start
@@ -1225,9 +1245,9 @@ mod tests {
         let result = run_walk_forward_test(&config, &months, |is_start, _, _, _| {
             // Simulate varying performance
             match is_start {
-                20200101 => (0.30, 2.0, 0.15, 1.5), // Good window
-                20200201 => (0.25, 1.5, 0.10, 1.0), // OK window
-                20200301 => (0.20, 1.2, 0.02, 0.3), // Poor OOS window
+                20200101 => (0.30, 2.0, 0.15, 1.5),   // Good window
+                20200201 => (0.25, 1.5, 0.10, 1.0),   // OK window
+                20200301 => (0.20, 1.2, 0.02, 0.3),   // Poor OOS window
                 20200401 => (0.40, 2.5, -0.05, -0.2), // Negative OOS window
                 _ => (0.10, 0.5, 0.05, 0.3),
             }
@@ -1242,9 +1262,7 @@ mod tests {
     fn test_run_walk_forward_test_step_size() {
         // Non-overlapping: step = out_sample_months
         let config1 = WalkForwardConfig::new(2, 1); // step = 1
-        let months: Vec<i32> = vec![
-            20200101, 20200201, 20200301, 20200401, 20200501, 20200601,
-        ];
+        let months: Vec<i32> = vec![20200101, 20200201, 20200301, 20200401, 20200501, 20200601];
         let result1 = run_walk_forward_test(&config1, &months, |_, _, _, _| (0.1, 0.5, 0.05, 0.3));
 
         // Overlapping: step = 1 (smaller than default)
@@ -1258,18 +1276,14 @@ mod tests {
     #[test]
     fn test_walk_forward_oos_return_std() {
         let windows = vec![
-            WalkForwardWindow::new(0, 20200101, 20210101, 20210101, 20210401, 0.20, 1.5, 0.10, 1.0),
-            WalkForwardWindow::new(1, 20200401, 20210401, 20210401, 20210701, 0.30, 2.0, 0.20, 1.2),
             WalkForwardWindow::new(
-                2,
-                20200701,
-                20210701,
-                20210701,
-                20211001,
-                0.10,
-                0.8,
-                0.00,
-                0.0,
+                0, 20200101, 20210101, 20210101, 20210401, 0.20, 1.5, 0.10, 1.0,
+            ),
+            WalkForwardWindow::new(
+                1, 20200401, 20210401, 20210401, 20210701, 0.30, 2.0, 0.20, 1.2,
+            ),
+            WalkForwardWindow::new(
+                2, 20200701, 20210701, 20210701, 20211001, 0.10, 0.8, 0.00, 0.0,
             ),
         ];
         let result = WalkForwardResult::from_windows(windows);

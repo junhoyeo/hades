@@ -17,7 +17,7 @@ pub mod symbol;
 pub mod traits;
 
 pub use corporate_actions::{
-    apply_adjustment_factor, compute_adjustment_factors, CorporateAction, DelistReason,
+    CorporateAction, DelistReason, apply_adjustment_factor, compute_adjustment_factors,
 };
 pub use csv::CsvDataProvider;
 pub use error::DataError;
@@ -25,8 +25,8 @@ pub use foreign_flow::{
     ForeignFlowData, ForeignFlowLoader, ForeignFlowMetric, ForeignFlowMetrics, ForeignFlowParams,
 };
 pub use market_cap::{
-    get_market_cap_rank, get_top_n_by_market_cap, list_available_dates, load_market_cap_for_date,
-    MarketCapRecord,
+    MarketCapRecord, get_market_cap_rank, get_top_n_by_market_cap, list_available_dates,
+    load_market_cap_for_date,
 };
 pub use market_slice::MarketSlice;
 pub use metrics::{

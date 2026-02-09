@@ -237,7 +237,7 @@ impl std::fmt::Display for PriceLimits {
     }
 }
 
-use crate::tick::{snap_to_tick, PriceRounding};
+use crate::tick::{PriceRounding, snap_to_tick};
 
 /// Calculates the daily price limits (가격제한폭) for a stock.
 ///
@@ -387,11 +387,7 @@ pub fn validate_within_limits(price: i64, limits: &PriceLimits) -> Result<(), Li
 /// ```
 #[inline]
 pub fn get_limit_pct_for_date(date: i32) -> f64 {
-    if date < 20150615 {
-        0.15
-    } else {
-        0.30
-    }
+    if date < 20150615 { 0.15 } else { 0.30 }
 }
 
 /// Source of the reference price used for daily limit calculation (기준가 결정 방식).
@@ -792,34 +788,42 @@ mod tests {
         assert!(ReferencePriceSource::PrevClose.is_prev_close());
         assert!(!ReferencePriceSource::IPOPrice.is_prev_close());
         assert!(!ReferencePriceSource::ReopenAfterHalt.is_prev_close());
-        assert!(!ReferencePriceSource::AdjustedForCA {
-            adjustment_factor: 0.5
-        }
-        .is_prev_close());
+        assert!(
+            !ReferencePriceSource::AdjustedForCA {
+                adjustment_factor: 0.5
+            }
+            .is_prev_close()
+        );
 
         assert!(!ReferencePriceSource::PrevClose.is_corporate_action());
         assert!(!ReferencePriceSource::IPOPrice.is_corporate_action());
         assert!(!ReferencePriceSource::ReopenAfterHalt.is_corporate_action());
-        assert!(ReferencePriceSource::AdjustedForCA {
-            adjustment_factor: 0.5
-        }
-        .is_corporate_action());
+        assert!(
+            ReferencePriceSource::AdjustedForCA {
+                adjustment_factor: 0.5
+            }
+            .is_corporate_action()
+        );
 
         assert!(!ReferencePriceSource::PrevClose.is_ipo());
         assert!(ReferencePriceSource::IPOPrice.is_ipo());
         assert!(!ReferencePriceSource::ReopenAfterHalt.is_ipo());
-        assert!(!ReferencePriceSource::AdjustedForCA {
-            adjustment_factor: 0.5
-        }
-        .is_ipo());
+        assert!(
+            !ReferencePriceSource::AdjustedForCA {
+                adjustment_factor: 0.5
+            }
+            .is_ipo()
+        );
 
         assert!(!ReferencePriceSource::PrevClose.is_reopen_after_halt());
         assert!(!ReferencePriceSource::IPOPrice.is_reopen_after_halt());
         assert!(ReferencePriceSource::ReopenAfterHalt.is_reopen_after_halt());
-        assert!(!ReferencePriceSource::AdjustedForCA {
-            adjustment_factor: 0.5
-        }
-        .is_reopen_after_halt());
+        assert!(
+            !ReferencePriceSource::AdjustedForCA {
+                adjustment_factor: 0.5
+            }
+            .is_reopen_after_halt()
+        );
 
         assert_eq!(ReferencePriceSource::PrevClose.adjustment_factor(), None);
         assert_eq!(ReferencePriceSource::IPOPrice.adjustment_factor(), None);

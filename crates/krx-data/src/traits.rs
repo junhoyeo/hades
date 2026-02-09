@@ -197,9 +197,6 @@ pub trait CrossSectionalDataProvider: DataProvider {
     ///     println!("{}: price={}, volume={}", symbol, price, volume);
     /// }
     /// ```
-    async fn get_market_slice(
-        &self,
-        ts: i64,
-        symbols: &[Symbol],
-    ) -> Result<MarketSlice, DataError>;
+    async fn get_market_slice(&self, ts: i64, symbols: &[Symbol])
+    -> Result<MarketSlice, DataError>;
 }

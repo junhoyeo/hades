@@ -210,7 +210,7 @@ impl CsvDataProvider {
     /// ```
     pub async fn load_symbol(&mut self, symbol: &Symbol) -> Result<(), DataError> {
         let path = self.file_path(symbol);
-        
+
         // Check if file exists
         if !path.exists() {
             return Err(DataError::symbol_not_found(symbol.as_str()));
@@ -220,11 +220,9 @@ impl CsvDataProvider {
         let content = fs::read_to_string(&path)?;
 
         let bars = self.parse_csv(&content)?;
-        
+
         // Validate and filter out invalid bars
-        let valid_bars: Vec<OHLCV> = bars.into_iter()
-            .filter(|bar| bar.is_valid())
-            .collect();
+        let valid_bars: Vec<OHLCV> = bars.into_iter().filter(|bar| bar.is_valid()).collect();
 
         self.cache.insert(symbol.clone(), valid_bars);
         Ok(())
@@ -238,11 +236,10 @@ impl CsvDataProvider {
             .from_reader(content.as_bytes());
 
         let mut bars = Vec::new();
-        
+
         for (line_num, result) in reader.deserialize().enumerate() {
-            let row: CsvRow = result.map_err(|e| {
-                DataError::Parse(format!("Line {}: {}", line_num + 2, e))
-            })?;
+            let row: CsvRow =
+                result.map_err(|e| DataError::Parse(format!("Line {}: {}", line_num + 2, e)))?;
             bars.push(row.into());
         }
 
@@ -385,11 +382,11 @@ impl DataProvider for CsvDataProvider {
         let entries = fs::read_dir(&self.data_dir)?;
 
         let mut symbols = Vec::new();
-        
+
         for entry in entries {
             let entry = entry?;
             let path = entry.path();
-            
+
             // Skip if not a file
             if !path.is_file() {
                 continue;
@@ -508,7 +505,10 @@ mod tests {
         provider.load_symbol(&samsung).await.unwrap();
 
         // Get OHLCV data
-        let bars = provider.get_ohlcv(&samsung, 20250102, 20250108).await.unwrap();
+        let bars = provider
+            .get_ohlcv(&samsung, 20250102, 20250108)
+            .await
+            .unwrap();
         assert_eq!(bars.len(), 5);
 
         // Check first bar
@@ -535,7 +535,10 @@ mod tests {
         provider.load_symbol(&samsung).await.unwrap();
 
         // Get subset by date range
-        let bars = provider.get_ohlcv(&samsung, 20250103, 20250106).await.unwrap();
+        let bars = provider
+            .get_ohlcv(&samsung, 20250103, 20250106)
+            .await
+            .unwrap();
         assert_eq!(bars.len(), 2);
         assert_eq!(bars[0].date, 20250103);
         assert_eq!(bars[1].date, 20250106);
@@ -562,10 +565,10 @@ mod tests {
         create_test_csv(&temp_dir, "005930", sample_csv());
         create_test_csv(&temp_dir, "000660", sample_csv());
         create_test_csv(&temp_dir, "035420", sample_csv());
-        
+
         // Create non-CSV file (should be ignored)
         let _ = fs::File::create(temp_dir.path().join("readme.txt"));
-        
+
         // Create invalid symbol file (should be ignored)
         let _ = fs::File::create(temp_dir.path().join("invalid.csv"));
 
@@ -599,9 +602,9 @@ mod tests {
         // Manually insert into cache for testing
         provider.cache.insert(Symbol::new("005930"), vec![]);
         provider.cache.insert(Symbol::new("000660"), vec![]);
-        
+
         assert_eq!(provider.cached_symbol_count(), 2);
-        
+
         provider.clear_cache();
         assert_eq!(provider.cached_symbol_count(), 0);
     }
@@ -610,11 +613,11 @@ mod tests {
     fn test_is_cached() {
         let mut provider = CsvDataProvider::new("./data");
         let samsung = Symbol::new("005930");
-        
+
         assert!(!provider.is_cached(&samsung));
-        
+
         provider.cache.insert(samsung.clone(), vec![]);
-        
+
         assert!(provider.is_cached(&samsung));
     }
 
@@ -629,14 +632,17 @@ mod tests {
         let temp_dir = TempDir::new().unwrap();
         let csv_content = "date,open,high,low,close,volume
 20250102,70000,71000,69500,70500,1000000";
-        
+
         create_test_csv(&temp_dir, "005930", csv_content);
 
         let mut provider = CsvDataProvider::new(temp_dir.path());
         let samsung = Symbol::new("005930");
         provider.load_symbol(&samsung).await.unwrap();
 
-        let bars = provider.get_ohlcv(&samsung, 20250101, 20250131).await.unwrap();
+        let bars = provider
+            .get_ohlcv(&samsung, 20250101, 20250131)
+            .await
+            .unwrap();
         assert_eq!(bars.len(), 1);
         assert_eq!(bars[0].amount, 0); // Default when not provided
     }
@@ -649,15 +655,18 @@ mod tests {
 20250108,73000,73500,71500,72000,1100000,0
 20250102,70000,71000,69500,70500,1000000,0
 20250106,71500,73000,71000,72500,1500000,0";
-        
+
         create_test_csv(&temp_dir, "005930", csv_content);
 
         let mut provider = CsvDataProvider::new(temp_dir.path());
         let samsung = Symbol::new("005930");
         provider.load_symbol(&samsung).await.unwrap();
 
-        let bars = provider.get_ohlcv(&samsung, 20250101, 20250131).await.unwrap();
-        
+        let bars = provider
+            .get_ohlcv(&samsung, 20250101, 20250131)
+            .await
+            .unwrap();
+
         // Should be sorted by date
         assert_eq!(bars.len(), 3);
         assert_eq!(bars[0].date, 20250102);
@@ -671,13 +680,13 @@ mod tests {
         let csv_content = "date,open,high,low,close,volume,amount
 20250102,70000,71000,69500,70500,1000000,70500000000
 invalid_row,not,a,valid,csv,row,here";
-        
+
         create_test_csv(&temp_dir, "005930", csv_content);
 
         let mut provider = CsvDataProvider::new(temp_dir.path());
         let samsung = Symbol::new("005930");
         let result = provider.load_symbol(&samsung).await;
-        
+
         assert!(result.is_err());
         assert!(result.unwrap_err().is_parse());
     }
@@ -688,16 +697,19 @@ invalid_row,not,a,valid,csv,row,here";
         // CSV with one valid bar and one invalid bar (high < low)
         let csv_content = "date,open,high,low,close,volume,amount
 20250102,70000,71000,69500,70500,1000000,70500000000
-20250103,70000,69000,71000,70500,1000000,0";  // Invalid: high < low
-        
+20250103,70000,69000,71000,70500,1000000,0"; // Invalid: high < low
+
         create_test_csv(&temp_dir, "005930", csv_content);
 
         let mut provider = CsvDataProvider::new(temp_dir.path());
         let samsung = Symbol::new("005930");
         provider.load_symbol(&samsung).await.unwrap();
 
-        let bars = provider.get_ohlcv(&samsung, 20250101, 20250131).await.unwrap();
-        
+        let bars = provider
+            .get_ohlcv(&samsung, 20250101, 20250131)
+            .await
+            .unwrap();
+
         // Only the valid bar should be included
         assert_eq!(bars.len(), 1);
         assert_eq!(bars[0].date, 20250102);
@@ -715,7 +727,7 @@ invalid_row,not,a,valid,csv,row,here";
         create_test_csv(&temp_dir, "005930", sample_csv());
 
         let provider = CsvDataProvider::new(temp_dir.path());
-        
+
         let samsung = Symbol::new("005930");
         let unknown = Symbol::new("999999");
 
@@ -736,7 +748,7 @@ invalid_row,not,a,valid,csv,row,here";
         };
 
         let ohlcv: OHLCV = row.into();
-        
+
         assert_eq!(ohlcv.date, 20250102);
         assert_eq!(ohlcv.open, 70000);
         assert_eq!(ohlcv.high, 71000);
@@ -754,7 +766,7 @@ invalid_row,not,a,valid,csv,row,here";
         create_test_csv(&temp_dir, "000660", sample_csv());
 
         let mut provider = CsvDataProvider::new(temp_dir.path());
-        
+
         // Load both symbols
         provider.load_symbol(&Symbol::new("005930")).await.unwrap();
         provider.load_symbol(&Symbol::new("000660")).await.unwrap();
@@ -762,8 +774,14 @@ invalid_row,not,a,valid,csv,row,here";
         assert_eq!(provider.cached_symbol_count(), 2);
 
         // Verify both can be queried
-        let samsung = provider.get_ohlcv(&Symbol::new("005930"), 20250101, 20250131).await.unwrap();
-        let sk_hynix = provider.get_ohlcv(&Symbol::new("000660"), 20250101, 20250131).await.unwrap();
+        let samsung = provider
+            .get_ohlcv(&Symbol::new("005930"), 20250101, 20250131)
+            .await
+            .unwrap();
+        let sk_hynix = provider
+            .get_ohlcv(&Symbol::new("000660"), 20250101, 20250131)
+            .await
+            .unwrap();
 
         assert_eq!(samsung.len(), 5);
         assert_eq!(sk_hynix.len(), 5);

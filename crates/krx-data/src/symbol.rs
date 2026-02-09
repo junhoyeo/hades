@@ -262,7 +262,9 @@ mod tests {
         let result = Symbol::try_from("5930");
         assert!(result.is_err());
         match result {
-            Err(SymbolError::InvalidLength { expected, actual, .. }) => {
+            Err(SymbolError::InvalidLength {
+                expected, actual, ..
+            }) => {
                 assert_eq!(expected, 6);
                 assert_eq!(actual, 4);
             }
@@ -288,7 +290,9 @@ mod tests {
         let result = Symbol::try_from("0059301");
         assert!(result.is_err());
         match result {
-            Err(SymbolError::InvalidLength { expected, actual, .. }) => {
+            Err(SymbolError::InvalidLength {
+                expected, actual, ..
+            }) => {
                 assert_eq!(expected, 6);
                 assert_eq!(actual, 7);
             }
@@ -320,7 +324,7 @@ mod tests {
         assert!(Symbol::validate("999999").is_ok()); // All nines valid
 
         // Invalid codes
-        assert!(Symbol::validate("AAPL").is_err());   // US stock (letters)
+        assert!(Symbol::validate("AAPL").is_err()); // US stock (letters)
         assert!(Symbol::validate("12345").is_err()); // 5 digits
         assert!(Symbol::validate("1234567").is_err()); // 7 digits
         assert!(Symbol::validate("A05930").is_err()); // Letter at start

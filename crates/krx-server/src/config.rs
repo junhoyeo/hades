@@ -55,11 +55,11 @@ impl Config {
             .and_then(|s| s.parse().ok())
             .unwrap_or(3001);
 
-        let database_url = env::var("DATABASE_URL")
-            .unwrap_or_else(|_| "./data/backtest.db".to_string());
+        let database_url =
+            env::var("DATABASE_URL").unwrap_or_else(|_| "./data/backtest.db".to_string());
 
-        let frontend_origin = env::var("FRONTEND_ORIGIN")
-            .unwrap_or_else(|_| "http://localhost:3000".to_string());
+        let frontend_origin =
+            env::var("FRONTEND_ORIGIN").unwrap_or_else(|_| "http://localhost:3000".to_string());
 
         Self {
             data_dir,

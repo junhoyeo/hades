@@ -23,13 +23,9 @@ pub const DEFAULT_INFO_BASE_URL: &str = "https://wts-info-api-dc3.tossinvest.com
 #[serde(untagged)]
 enum ApiResponse<T> {
     /// Successful response with result data
-    Success {
-        result: T,
-    },
+    Success { result: T },
     /// Error response from API
-    Error {
-        error: ApiErrorResponse,
-    },
+    Error { error: ApiErrorResponse },
 }
 
 /// API error response structure
@@ -108,7 +104,8 @@ impl Client {
     where
         T: DeserializeOwned,
     {
-        self.get(&format!("{}{}", self.trading_base_url, path)).await
+        self.get(&format!("{}{}", self.trading_base_url, path))
+            .await
     }
 
     /// Internal: Make a GET request to the info API
@@ -120,12 +117,17 @@ impl Client {
     }
 
     /// Internal: Make a POST request to the trading API
-    pub(crate) async fn post_trading<T, R>(&self, path: &str, body: &R) -> Result<T, TossInvestError>
+    pub(crate) async fn post_trading<T, R>(
+        &self,
+        path: &str,
+        body: &R,
+    ) -> Result<T, TossInvestError>
     where
         T: DeserializeOwned,
         R: Serialize,
     {
-        self.post(&format!("{}{}", self.trading_base_url, path), body).await
+        self.post(&format!("{}{}", self.trading_base_url, path), body)
+            .await
     }
 
     /// Internal: Make a POST request to the trading API with custom headers
@@ -150,7 +152,8 @@ impl Client {
         T: DeserializeOwned,
         R: Serialize,
     {
-        self.post(&format!("{}{}", self.info_base_url, path), body).await
+        self.post(&format!("{}{}", self.info_base_url, path), body)
+            .await
     }
 
     /// Internal: Make a GET request to a URL

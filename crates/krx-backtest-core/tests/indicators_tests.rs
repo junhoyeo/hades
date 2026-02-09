@@ -1,5 +1,5 @@
 use krx_backtest_core::indicators::{
-    atr, bollinger_bands, ema, macd, rsi, sma, stochastic, StochasticConfig,
+    StochasticConfig, atr, bollinger_bands, ema, macd, rsi, sma, stochastic,
 };
 
 fn approx_eq(a: f64, b: f64, tol: f64) -> bool {

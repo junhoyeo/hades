@@ -391,7 +391,8 @@ impl MarketSlice {
     /// ```
     #[inline]
     pub fn volume_for(&self, symbol: &Symbol) -> Option<u64> {
-        self.find_symbol(symbol).and_then(|idx| self.get_volume(idx))
+        self.find_symbol(symbol)
+            .and_then(|idx| self.get_volume(idx))
     }
 
     /// Returns an iterator over (symbol, price, volume) tuples.

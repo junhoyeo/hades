@@ -35,14 +35,14 @@
 //! ```
 
 // Core modules
-pub mod colors;       // Task 2: Okabe-Ito color palette
-pub mod config;       // Task 5: Chart configuration
-pub mod error;        // Task 4: VizError enum
-pub mod format;       // Task 3: Korean number/date formatting
+pub mod colors; // Task 2: Okabe-Ito color palette
+pub mod config; // Task 5: Chart configuration
+pub mod error; // Task 4: VizError enum
+pub mod format; // Task 3: Korean number/date formatting
 
 // Infrastructure modules
-pub mod render;       // Task 5.5: Shared rendering utilities
-pub mod adapters;     // Task 5.6: Type conversions from krx-backtest-core/krx-data
+pub mod adapters;
+pub mod render; // Task 5.5: Shared rendering utilities // Task 5.6: Type conversions from krx-backtest-core/krx-data
 
 // Chart modules
 pub mod charts;
@@ -67,7 +67,7 @@ pub mod report;
 //         rolling_sharpe::{RollingPoint, calculate_rolling_sharpe, draw_rolling_sharpe},
 //         trade_markers::{TradeMarker, TradeType, PricePoint, draw_trade_markers, draw_trade_markers_ohlcv},
 //     };
-//     
+//
 //     // Re-export from sibling crates for convenience
 //     pub use krx_backtest_core::BacktestMetrics;
 //     pub use krx_data::OHLCV;

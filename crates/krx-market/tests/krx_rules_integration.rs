@@ -4,10 +4,10 @@
 //! This verifies that all components of krx-market work together correctly.
 
 use krx_market::{
-    calculate_daily_limits, get_limit_pct_for_date, get_trading_phase, is_order_type_allowed,
-    snap_to_tick, tick_size_krw, validate_tick_aligned, validate_within_limits, KoreaMarket,
-    KoreanTransactionCostModel, KrxCalendar, LimitError, OrderType, PriceRounding, Side,
-    TradingPhase,
+    KoreaMarket, KoreanTransactionCostModel, KrxCalendar, LimitError, OrderType, PriceRounding,
+    Side, TradingPhase, calculate_daily_limits, get_limit_pct_for_date, get_trading_phase,
+    is_order_type_allowed, snap_to_tick, tick_size_krw, validate_tick_aligned,
+    validate_within_limits,
 };
 
 // =============================================================================
@@ -61,7 +61,11 @@ fn test_full_order_validation_sell_53500() {
     let expected_tax = (notional as f64 * 0.0015).round() as i64;
     let expected_total = expected_commission + expected_tax;
 
-    assert_eq!(fee, expected_total, "Total fee should be {}", expected_total);
+    assert_eq!(
+        fee, expected_total,
+        "Total fee should be {}",
+        expected_total
+    );
     assert_eq!(fee, 10_700, "Total fee should be 10,700 KRW");
 }
 
@@ -125,7 +129,10 @@ fn test_order_above_upper_limit_rejected() {
     let order_price: i64 = 66_000;
     let result = validate_within_limits(order_price, &limits);
 
-    assert!(result.is_err(), "Order above upper limit should be rejected");
+    assert!(
+        result.is_err(),
+        "Order above upper limit should be rejected"
+    );
     match result {
         Err(LimitError::AboveUpperLimit { price, upper }) => {
             assert_eq!(price, 66_000);
@@ -145,7 +152,10 @@ fn test_order_below_lower_limit_rejected() {
     let order_price: i64 = 34_000;
     let result = validate_within_limits(order_price, &limits);
 
-    assert!(result.is_err(), "Order below lower limit should be rejected");
+    assert!(
+        result.is_err(),
+        "Order below lower limit should be rejected"
+    );
     match result {
         Err(LimitError::BelowLowerLimit { price, lower }) => {
             assert_eq!(price, 34_000);
@@ -216,13 +226,22 @@ fn test_trading_calendar_integration() {
     let calendar = KrxCalendar::load_2025();
 
     // New Year 2025 - holiday
-    assert!(!calendar.is_trading_day(20250101), "Jan 1 should be holiday");
+    assert!(
+        !calendar.is_trading_day(20250101),
+        "Jan 1 should be holiday"
+    );
 
     // Lunar New Year 2025 - holiday
-    assert!(!calendar.is_trading_day(20250129), "Jan 29 (설날) should be holiday");
+    assert!(
+        !calendar.is_trading_day(20250129),
+        "Jan 29 (설날) should be holiday"
+    );
 
     // Chuseok 2025 - holiday
-    assert!(!calendar.is_trading_day(20251006), "Oct 6 (추석) should be holiday");
+    assert!(
+        !calendar.is_trading_day(20251006),
+        "Oct 6 (추석) should be holiday"
+    );
 
     // Regular trading day
     assert!(
@@ -288,33 +307,59 @@ fn test_trading_phase_detection() {
     );
 
     // 15:35 (935 minutes) - Gap between sessions
-    assert_eq!(
-        get_trading_phase(935),
-        None,
-        "15:35 should be None (gap)"
-    );
+    assert_eq!(get_trading_phase(935), None, "15:35 should be None (gap)");
 }
 
 /// Test order type compatibility per phase
 #[test]
 fn test_order_type_phase_compatibility() {
     // Limit orders allowed in all phases
-    assert!(is_order_type_allowed(OrderType::Limit, TradingPhase::Continuous));
-    assert!(is_order_type_allowed(OrderType::Limit, TradingPhase::OpeningAuction));
-    assert!(is_order_type_allowed(OrderType::Limit, TradingPhase::ClosingAuction));
+    assert!(is_order_type_allowed(
+        OrderType::Limit,
+        TradingPhase::Continuous
+    ));
+    assert!(is_order_type_allowed(
+        OrderType::Limit,
+        TradingPhase::OpeningAuction
+    ));
+    assert!(is_order_type_allowed(
+        OrderType::Limit,
+        TradingPhase::ClosingAuction
+    ));
 
     // Market orders only in Continuous phase
-    assert!(is_order_type_allowed(OrderType::Market, TradingPhase::Continuous));
-    assert!(!is_order_type_allowed(OrderType::Market, TradingPhase::OpeningAuction));
-    assert!(!is_order_type_allowed(OrderType::Market, TradingPhase::ClosingAuction));
+    assert!(is_order_type_allowed(
+        OrderType::Market,
+        TradingPhase::Continuous
+    ));
+    assert!(!is_order_type_allowed(
+        OrderType::Market,
+        TradingPhase::OpeningAuction
+    ));
+    assert!(!is_order_type_allowed(
+        OrderType::Market,
+        TradingPhase::ClosingAuction
+    ));
 
     // MarketOnOpen only in OpeningAuction
-    assert!(is_order_type_allowed(OrderType::MarketOnOpen, TradingPhase::OpeningAuction));
-    assert!(!is_order_type_allowed(OrderType::MarketOnOpen, TradingPhase::Continuous));
+    assert!(is_order_type_allowed(
+        OrderType::MarketOnOpen,
+        TradingPhase::OpeningAuction
+    ));
+    assert!(!is_order_type_allowed(
+        OrderType::MarketOnOpen,
+        TradingPhase::Continuous
+    ));
 
     // MarketOnClose only in ClosingAuction
-    assert!(is_order_type_allowed(OrderType::MarketOnClose, TradingPhase::ClosingAuction));
-    assert!(!is_order_type_allowed(OrderType::MarketOnClose, TradingPhase::Continuous));
+    assert!(is_order_type_allowed(
+        OrderType::MarketOnClose,
+        TradingPhase::ClosingAuction
+    ));
+    assert!(!is_order_type_allowed(
+        OrderType::MarketOnClose,
+        TradingPhase::Continuous
+    ));
 }
 
 // =============================================================================
@@ -355,10 +400,22 @@ fn test_kospi_vs_kosdaq_fees_2025() {
         .get_tax_rates_for_date(date, KoreaMarket::Kosdaq)
         .unwrap();
 
-    assert!((kospi_rates.stt_rate - 0.0).abs() < 1e-9, "KOSPI STT=0 in 2025");
-    assert!((kospi_rates.rural_tax_rate - 0.0015).abs() < 1e-9, "KOSPI rural=0.15% in 2025");
-    assert!((kosdaq_rates.stt_rate - 0.0015).abs() < 1e-9, "KOSDAQ STT=0.15% in 2025");
-    assert!((kosdaq_rates.rural_tax_rate - 0.0).abs() < 1e-9, "KOSDAQ rural=0 in 2025");
+    assert!(
+        (kospi_rates.stt_rate - 0.0).abs() < 1e-9,
+        "KOSPI STT=0 in 2025"
+    );
+    assert!(
+        (kospi_rates.rural_tax_rate - 0.0015).abs() < 1e-9,
+        "KOSPI rural=0.15% in 2025"
+    );
+    assert!(
+        (kosdaq_rates.stt_rate - 0.0015).abs() < 1e-9,
+        "KOSDAQ STT=0.15% in 2025"
+    );
+    assert!(
+        (kosdaq_rates.rural_tax_rate - 0.0).abs() < 1e-9,
+        "KOSDAQ rural=0 in 2025"
+    );
 }
 
 /// Test historical fee rates (pre-2023)
@@ -400,10 +457,7 @@ fn test_complete_order_validation_workflow() {
     let side = Side::Sell;
 
     // Step 1: Verify trading day
-    assert!(
-        calendar.is_trading_day(date),
-        "Should be a trading day"
-    );
+    assert!(calendar.is_trading_day(date), "Should be a trading day");
 
     // Step 2: Snap price to valid tick
     let order_price = snap_to_tick(raw_order_price, PriceRounding::Nearest);

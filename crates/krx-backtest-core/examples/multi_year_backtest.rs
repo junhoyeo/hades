@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use krx_data::{DataProvider, ParquetDataProvider, Symbol, OHLCV};
+use krx_data::{DataProvider, OHLCV, ParquetDataProvider, Symbol};
 
 const COMMISSION_RATE: f64 = 0.0005;
 const TAX_RATE: f64 = 0.0015;
@@ -100,7 +100,8 @@ fn generate_monthly_periods(start_year: i32, end_year: i32) -> Vec<Period> {
     for year in start_year..=end_year {
         for month in 1..=12 {
             let start_date = year * 10000 + month as i32 * 100 + 1;
-            let end_date = year * 10000 + month as i32 * 100 + last_day_of_month(year, month) as i32;
+            let end_date =
+                year * 10000 + month as i32 * 100 + last_day_of_month(year, month) as i32;
 
             periods.push(Period {
                 year,
@@ -274,13 +275,8 @@ fn run_backtest(
             continue;
         }
 
-        let selected = select_top_k_stocks(
-            method,
-            universe,
-            period.start_date,
-            all_data,
-            BASKET_SIZE,
-        );
+        let selected =
+            select_top_k_stocks(method, universe, period.start_date, all_data, BASKET_SIZE);
 
         if selected.is_empty() {
             monthly_returns.push(0.0);
@@ -469,7 +465,10 @@ fn print_strategy_results(result: &BacktestResult, annual_perf: &[AnnualPerforma
 
     println!("  PERFORMANCE METRICS:");
     println!("    Total Return:     {:>+10.2}%", result.total_return);
-    println!("    Final Value:      {:>10} KRW", format_number(result.final_value));
+    println!(
+        "    Final Value:      {:>10} KRW",
+        format_number(result.final_value)
+    );
     println!("    Sharpe Ratio:     {:>10.2}", result.sharpe_ratio);
     println!("    Max Drawdown:     {:>10.2}%", result.max_drawdown);
     println!("    Win Rate:         {:>10.1}%", result.win_rate);
@@ -477,7 +476,10 @@ fn print_strategy_results(result: &BacktestResult, annual_perf: &[AnnualPerforma
     println!();
 
     println!("  ANNUAL BREAKDOWN:");
-    println!("    {:<6} {:>12} {:>12} {:>12}", "Year", "Start", "End", "Return");
+    println!(
+        "    {:<6} {:>12} {:>12} {:>12}",
+        "Year", "Start", "End", "Return"
+    );
     println!("    {}", "-".repeat(48));
 
     for perf in annual_perf {
@@ -536,7 +538,15 @@ fn print_comparison(momentum_result: &BacktestResult, mean_rev_result: &Backtest
         "Mean Reversion"
     };
 
-    println!("  WINNER: {} (better on {}/3 metrics)", winner, if momentum_score >= 2 { momentum_score } else { 3 - momentum_score });
+    println!(
+        "  WINNER: {} (better on {}/3 metrics)",
+        winner,
+        if momentum_score >= 2 {
+            momentum_score
+        } else {
+            3 - momentum_score
+        }
+    );
     println!();
 }
 
@@ -626,9 +636,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let symbol = Symbol::new(symbol_str);
         if provider.load_symbol(&symbol).await.is_ok()
             && let Ok(bars) = provider.get_ohlcv(&symbol, 20210901, 20241231).await
-                && bars.len() >= 100 {
-                    all_data.insert(symbol_str.clone(), bars);
-                }
+            && bars.len() >= 100
+        {
+            all_data.insert(symbol_str.clone(), bars);
+        }
     }
 
     println!("  Loaded {} symbols with sufficient data", all_data.len());

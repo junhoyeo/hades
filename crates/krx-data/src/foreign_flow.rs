@@ -278,7 +278,11 @@ impl std::fmt::Display for ForeignFlowData {
         write!(
             f,
             "{} {}: {} {}주 ({}원)",
-            self.date, self.symbol, direction, self.net_buy_volume.abs(), self.net_buy_value.abs()
+            self.date,
+            self.symbol,
+            direction,
+            self.net_buy_volume.abs(),
+            self.net_buy_value.abs()
         )
     }
 }
@@ -743,20 +747,18 @@ impl ForeignFlowLoader {
 
         let file = File::open(path)?;
 
-        let builder = ParquetRecordBatchReaderBuilder::try_new(file).map_err(|e| {
-            DataError::parse(format!("Failed to read Parquet file: {}", e))
-        })?;
+        let builder = ParquetRecordBatchReaderBuilder::try_new(file)
+            .map_err(|e| DataError::parse(format!("Failed to read Parquet file: {}", e)))?;
 
-        let reader = builder.build().map_err(|e| {
-            DataError::parse(format!("Failed to build Parquet reader: {}", e))
-        })?;
+        let reader = builder
+            .build()
+            .map_err(|e| DataError::parse(format!("Failed to build Parquet reader: {}", e)))?;
 
         let mut all_data = Vec::new();
 
         for batch_result in reader {
-            let batch = batch_result.map_err(|e| {
-                DataError::parse(format!("Failed to read record batch: {}", e))
-            })?;
+            let batch = batch_result
+                .map_err(|e| DataError::parse(format!("Failed to read record batch: {}", e)))?;
 
             let batch_data = Self::parse_record_batch(&batch)?;
             all_data.extend(batch_data);
@@ -850,9 +852,7 @@ impl ForeignFlowLoader {
         col.as_any()
             .downcast_ref::<StringArray>()
             .map(|arr| Arc::new(arr.clone()))
-            .ok_or_else(|| {
-                DataError::invalid_format(format!("Column '{}' is not String", name))
-            })
+            .ok_or_else(|| DataError::invalid_format(format!("Column '{}' is not String", name)))
     }
 
     fn get_date_column(batch: &RecordBatch) -> Result<Arc<Int32Array>, DataError> {
@@ -888,9 +888,7 @@ impl ForeignFlowLoader {
         col.as_any()
             .downcast_ref::<Int64Array>()
             .map(|arr| Arc::new(arr.clone()))
-            .ok_or_else(|| {
-                DataError::invalid_format(format!("Column '{}' is not INT64", name))
-            })
+            .ok_or_else(|| DataError::invalid_format(format!("Column '{}' is not INT64", name)))
     }
 
     fn try_get_int64_column(batch: &RecordBatch, name: &str) -> Option<Arc<Int64Array>> {
@@ -972,21 +970,22 @@ impl ForeignFlowLoader {
                 // Try to load from file
                 let path = self.file_path(yyyymm);
                 if path.exists()
-                    && let Ok(data) = Self::load_from_parquet(&path) {
-                        let filtered: Vec<ForeignFlowData> = data
-                            .iter()
-                            .filter(|d| d.date >= start_date && d.date <= end_date)
-                            .cloned()
-                            .collect();
-                        
-                        // Cache the full month data
-                        self.cache.insert(yyyymm, data);
-                        
-                        if !filtered.is_empty() {
-                            loaded_any = true;
-                            all_data.extend(filtered);
-                        }
+                    && let Ok(data) = Self::load_from_parquet(&path)
+                {
+                    let filtered: Vec<ForeignFlowData> = data
+                        .iter()
+                        .filter(|d| d.date >= start_date && d.date <= end_date)
+                        .cloned()
+                        .collect();
+
+                    // Cache the full month data
+                    self.cache.insert(yyyymm, data);
+
+                    if !filtered.is_empty() {
+                        loaded_any = true;
+                        all_data.extend(filtered);
                     }
+                }
             }
 
             // Move to next month
@@ -1066,10 +1065,8 @@ impl ForeignFlowLoader {
         symbol_data.sort_by(|a, b| b.date.cmp(&a.date));
 
         // Take last N days
-        let lookback_data: Vec<&ForeignFlowData> = symbol_data
-            .into_iter()
-            .take(days as usize)
-            .collect();
+        let lookback_data: Vec<&ForeignFlowData> =
+            symbol_data.into_iter().take(days as usize).collect();
 
         if lookback_data.is_empty() {
             return None;
@@ -1140,10 +1137,8 @@ impl ForeignFlowLoader {
         days: u32,
     ) -> HashMap<String, ForeignFlowMetrics> {
         // Get unique symbols
-        let symbols: std::collections::HashSet<&str> = data
-            .iter()
-            .map(|d| d.symbol.as_str())
-            .collect();
+        let symbols: std::collections::HashSet<&str> =
+            data.iter().map(|d| d.symbol.as_str()).collect();
 
         let mut result = HashMap::new();
 
@@ -1197,14 +1192,15 @@ impl ForeignFlowLoader {
             }
 
             if let Some(stem) = path.file_stem().and_then(|s| s.to_str())
-                && let Ok(yyyymm) = stem.parse::<i32>() {
-                    // Validate it looks like a YYYYMM value
-                    let year = yyyymm / 100;
-                    let month = yyyymm % 100;
-                    if (1990..=2100).contains(&year) && (1..=12).contains(&month) {
-                        months.push(yyyymm);
-                    }
+                && let Ok(yyyymm) = stem.parse::<i32>()
+            {
+                // Validate it looks like a YYYYMM value
+                let year = yyyymm / 100;
+                let month = yyyymm % 100;
+                if (1990..=2100).contains(&year) && (1..=12).contains(&month) {
+                    months.push(yyyymm);
                 }
+            }
         }
 
         months.sort();
@@ -1243,18 +1239,21 @@ mod tests {
 
     #[test]
     fn test_foreign_flow_data_with_net_buy() {
-        let flow = ForeignFlowData::new("005930", 20250102)
-            .with_net_buy(500_000, 35_000_000_000);
-        
+        let flow = ForeignFlowData::new("005930", 20250102).with_net_buy(500_000, 35_000_000_000);
+
         assert_eq!(flow.net_buy_volume, 500_000);
         assert_eq!(flow.net_buy_value, 35_000_000_000);
     }
 
     #[test]
     fn test_foreign_flow_data_with_trading_details() {
-        let flow = ForeignFlowData::new("005930", 20250102)
-            .with_trading_details(2_000_000, 1_500_000, 140_000_000_000, 105_000_000_000);
-        
+        let flow = ForeignFlowData::new("005930", 20250102).with_trading_details(
+            2_000_000,
+            1_500_000,
+            140_000_000_000,
+            105_000_000_000,
+        );
+
         assert_eq!(flow.buy_volume, 2_000_000);
         assert_eq!(flow.sell_volume, 1_500_000);
         assert_eq!(flow.buy_value, 140_000_000_000);
@@ -1263,8 +1262,8 @@ mod tests {
 
     #[test]
     fn test_foreign_flow_data_is_net_buy() {
-        let buy_day = ForeignFlowData::new("005930", 20250102)
-            .with_net_buy(500_000, 35_000_000_000);
+        let buy_day =
+            ForeignFlowData::new("005930", 20250102).with_net_buy(500_000, 35_000_000_000);
         assert!(buy_day.is_net_buy());
         assert!(!buy_day.is_net_sell());
         assert!(!buy_day.is_neutral());
@@ -1272,8 +1271,8 @@ mod tests {
 
     #[test]
     fn test_foreign_flow_data_is_net_sell() {
-        let sell_day = ForeignFlowData::new("005930", 20250102)
-            .with_net_buy(-300_000, -21_000_000_000);
+        let sell_day =
+            ForeignFlowData::new("005930", 20250102).with_net_buy(-300_000, -21_000_000_000);
         assert!(!sell_day.is_net_buy());
         assert!(sell_day.is_net_sell());
         assert!(!sell_day.is_neutral());
@@ -1289,8 +1288,7 @@ mod tests {
 
     #[test]
     fn test_foreign_flow_data_display() {
-        let flow = ForeignFlowData::new("005930", 20250102)
-            .with_net_buy(500_000, 35_000_000_000);
+        let flow = ForeignFlowData::new("005930", 20250102).with_net_buy(500_000, 35_000_000_000);
         let display = format!("{}", flow);
         assert!(display.contains("20250102"));
         assert!(display.contains("005930"));
@@ -1299,17 +1297,15 @@ mod tests {
 
     #[test]
     fn test_foreign_flow_data_clone() {
-        let flow = ForeignFlowData::new("005930", 20250102)
-            .with_net_buy(500_000, 35_000_000_000);
+        let flow = ForeignFlowData::new("005930", 20250102).with_net_buy(500_000, 35_000_000_000);
         let cloned = flow.clone();
         assert_eq!(flow, cloned);
     }
 
     #[test]
     fn test_foreign_flow_data_serialization() {
-        let flow = ForeignFlowData::new("005930", 20250102)
-            .with_net_buy(500_000, 35_000_000_000);
-        
+        let flow = ForeignFlowData::new("005930", 20250102).with_net_buy(500_000, 35_000_000_000);
+
         let json = serde_json::to_string(&flow).unwrap();
         assert!(json.contains("\"symbol\":\"005930\""));
         assert!(json.contains("\"date\":20250102"));
@@ -1320,7 +1316,7 @@ mod tests {
     fn test_foreign_flow_data_deserialization() {
         let json = r#"{"symbol":"005930","date":20250102,"net_buy_volume":500000,"net_buy_value":35000000000,"buy_volume":0,"sell_volume":0,"buy_value":0,"sell_value":0}"#;
         let flow: ForeignFlowData = serde_json::from_str(json).unwrap();
-        
+
         assert_eq!(flow.symbol, "005930");
         assert_eq!(flow.date, 20250102);
         assert_eq!(flow.net_buy_volume, 500_000);
@@ -1370,7 +1366,7 @@ mod tests {
     fn test_foreign_flow_metrics_has_strong_flow() {
         let mut metrics = ForeignFlowMetrics::new("005930");
         metrics.consecutive_buy_days = 5;
-        
+
         assert!(metrics.has_strong_flow(3));
         assert!(metrics.has_strong_flow(5));
         assert!(!metrics.has_strong_flow(7));
@@ -1429,8 +1425,8 @@ mod tests {
 
     #[test]
     fn test_foreign_flow_params_with_metric() {
-        let params = ForeignFlowParams::default()
-            .with_metric(ForeignFlowMetric::ConsecutiveBuyDays);
+        let params =
+            ForeignFlowParams::default().with_metric(ForeignFlowMetric::ConsecutiveBuyDays);
         assert_eq!(params.metric, ForeignFlowMetric::ConsecutiveBuyDays);
     }
 
@@ -1448,7 +1444,10 @@ mod tests {
     fn test_foreign_flow_metric_korean_name() {
         assert_eq!(ForeignFlowMetric::NetBuyVolume.korean_name(), "순매수량");
         assert_eq!(ForeignFlowMetric::NetBuyValue.korean_name(), "순매수금액");
-        assert_eq!(ForeignFlowMetric::ConsecutiveBuyDays.korean_name(), "연속매수일");
+        assert_eq!(
+            ForeignFlowMetric::ConsecutiveBuyDays.korean_name(),
+            "연속매수일"
+        );
     }
 
     #[test]
@@ -1461,10 +1460,10 @@ mod tests {
     fn test_foreign_flow_metric_serialization() {
         let json = serde_json::to_string(&ForeignFlowMetric::ConsecutiveBuyDays).unwrap();
         assert!(json.contains("consecutive_buy_days"));
-        
+
         let json_volume = serde_json::to_string(&ForeignFlowMetric::NetBuyVolume).unwrap();
         assert!(json_volume.contains("net_buy_volume"));
-        
+
         let json_value = serde_json::to_string(&ForeignFlowMetric::NetBuyValue).unwrap();
         assert!(json_value.contains("net_buy_value"));
     }
@@ -1473,7 +1472,7 @@ mod tests {
     fn test_foreign_flow_metric_deserialization() {
         let metric: ForeignFlowMetric = serde_json::from_str("\"consecutive_buy_days\"").unwrap();
         assert_eq!(metric, ForeignFlowMetric::ConsecutiveBuyDays);
-        
+
         let metric_volume: ForeignFlowMetric = serde_json::from_str("\"net_buy_volume\"").unwrap();
         assert_eq!(metric_volume, ForeignFlowMetric::NetBuyVolume);
     }
@@ -1514,7 +1513,10 @@ mod tests {
         };
 
         assert!(
-            (metrics.avg_daily_net_buy_volume - (metrics.total_net_buy_volume as f64 / metrics.period_days as f64)).abs() < 0.01
+            (metrics.avg_daily_net_buy_volume
+                - (metrics.total_net_buy_volume as f64 / metrics.period_days as f64))
+                .abs()
+                < 0.01
         );
     }
 
@@ -1571,9 +1573,8 @@ mod tests {
 
     #[test]
     fn test_calculate_n_day_flow_wrong_symbol() {
-        let data = vec![
-            ForeignFlowData::new("005930", 20250110).with_net_buy(100_000, 7_000_000_000),
-        ];
+        let data =
+            vec![ForeignFlowData::new("005930", 20250110).with_net_buy(100_000, 7_000_000_000)];
         let metrics = ForeignFlowLoader::calculate_n_day_flow(&data, "000660", 20250112, 3);
         assert!(metrics.is_none());
     }
@@ -1667,9 +1668,9 @@ mod tests {
         let mut loader = ForeignFlowLoader::new("./data");
         loader.cache.insert(202501, vec![]);
         loader.cache.insert(202502, vec![]);
-        
+
         assert_eq!(loader.cached_month_count(), 2);
-        
+
         loader.clear_cache();
         assert_eq!(loader.cached_month_count(), 0);
     }

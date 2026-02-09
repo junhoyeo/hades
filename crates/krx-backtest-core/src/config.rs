@@ -275,7 +275,7 @@ pub fn normalize_date_range_to_available(
             return Err(format!(
                 "no available dates within requested range {}..{}",
                 start_date, end_date
-            ))
+            ));
         }
     };
 
@@ -1039,8 +1039,16 @@ impl std::fmt::Display for CrossSectionalConfig {
             self.position_size_pct * 100.0,
             self.commission_bps,
             self.slippage_bps,
-            if self.enforce_price_limits { "✓" } else { "✗" },
-            if self.enforce_tick_sizes { "✓" } else { "✗" },
+            if self.enforce_price_limits {
+                "✓"
+            } else {
+                "✗"
+            },
+            if self.enforce_tick_sizes {
+                "✓"
+            } else {
+                "✗"
+            },
             self.fidelity.name()
         )
     }
