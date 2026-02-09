@@ -258,10 +258,9 @@ impl Kospi200Index {
             constituents: Vec<String>,
         }
 
-        let data: Kospi200Data =
-            serde_json::from_str(json).map_err(|e| ViError::ParseError {
-                reason: e.to_string(),
-            })?;
+        let data: Kospi200Data = serde_json::from_str(json).map_err(|e| ViError::ParseError {
+            reason: e.to_string(),
+        })?;
 
         Ok(Self::new(data.effective_date, data.constituents))
     }
@@ -996,9 +995,9 @@ impl ViThresholds {
             TradingPhase::Continuous => Some(self.dynamic_regular),
             TradingPhase::ClosingAuction => Some(self.dynamic_closing),
             // VI is not applicable during opening auction, pre-market, or after-hours
-            TradingPhase::PreMarket
-            | TradingPhase::OpeningAuction
-            | TradingPhase::AfterHours => None,
+            TradingPhase::PreMarket | TradingPhase::OpeningAuction | TradingPhase::AfterHours => {
+                None
+            }
         }
     }
 }
@@ -1194,9 +1193,7 @@ impl VolatilityInterruptionRule {
     /// ```
     #[inline]
     pub fn static_threshold(&self, category: InstrumentCategory) -> Option<f64> {
-        self.thresholds
-            .get(&category)
-            .map(|t| t.static_threshold())
+        self.thresholds.get(&category).map(|t| t.static_threshold())
     }
 
     /// Returns a reference to the thresholds map.
@@ -1251,6 +1248,7 @@ impl Default for VolatilityInterruptionRule {
 }
 
 #[cfg(test)]
+#[allow(clippy::clone_on_copy)]
 mod tests {
     use super::*;
 
@@ -1269,7 +1267,10 @@ mod tests {
 
         // Test Debug
         assert_eq!(format!("{:?}", InstrumentCategory::Kospi200), "Kospi200");
-        assert_eq!(format!("{:?}", InstrumentCategory::KospiOther), "KospiOther");
+        assert_eq!(
+            format!("{:?}", InstrumentCategory::KospiOther),
+            "KospiOther"
+        );
         assert_eq!(format!("{:?}", InstrumentCategory::Kosdaq), "Kosdaq");
 
         // Test PartialEq and Eq
@@ -1445,7 +1446,10 @@ mod tests {
         );
 
         // KOSPI200 static: 10%
-        assert_eq!(rules.static_threshold(InstrumentCategory::Kospi200), Some(0.10));
+        assert_eq!(
+            rules.static_threshold(InstrumentCategory::Kospi200),
+            Some(0.10)
+        );
     }
 
     #[test]
@@ -1488,7 +1492,10 @@ mod tests {
         );
 
         // Kosdaq static: 10%
-        assert_eq!(rules.static_threshold(InstrumentCategory::Kosdaq), Some(0.10));
+        assert_eq!(
+            rules.static_threshold(InstrumentCategory::Kosdaq),
+            Some(0.10)
+        );
     }
 
     #[test]
@@ -1562,7 +1569,10 @@ mod tests {
     #[test]
     fn test_vi_rule_custom() {
         let mut thresholds = HashMap::new();
-        thresholds.insert(InstrumentCategory::Kospi200, ViThresholds::new(0.05, 0.03, 0.15));
+        thresholds.insert(
+            InstrumentCategory::Kospi200,
+            ViThresholds::new(0.05, 0.03, 0.15),
+        );
 
         let rules = VolatilityInterruptionRule::new(thresholds, 180, 3);
 
@@ -1597,21 +1607,65 @@ mod tests {
         // Define expected thresholds: (category, phase, expected_threshold)
         let test_cases = [
             // KOSPI200
-            (InstrumentCategory::Kospi200, TradingPhase::Continuous, Some(0.03)),
-            (InstrumentCategory::Kospi200, TradingPhase::ClosingAuction, Some(0.02)),
-            (InstrumentCategory::Kospi200, TradingPhase::OpeningAuction, None),
+            (
+                InstrumentCategory::Kospi200,
+                TradingPhase::Continuous,
+                Some(0.03),
+            ),
+            (
+                InstrumentCategory::Kospi200,
+                TradingPhase::ClosingAuction,
+                Some(0.02),
+            ),
+            (
+                InstrumentCategory::Kospi200,
+                TradingPhase::OpeningAuction,
+                None,
+            ),
             (InstrumentCategory::Kospi200, TradingPhase::PreMarket, None),
             (InstrumentCategory::Kospi200, TradingPhase::AfterHours, None),
             // KospiOther
-            (InstrumentCategory::KospiOther, TradingPhase::Continuous, Some(0.06)),
-            (InstrumentCategory::KospiOther, TradingPhase::ClosingAuction, Some(0.04)),
-            (InstrumentCategory::KospiOther, TradingPhase::OpeningAuction, None),
-            (InstrumentCategory::KospiOther, TradingPhase::PreMarket, None),
-            (InstrumentCategory::KospiOther, TradingPhase::AfterHours, None),
+            (
+                InstrumentCategory::KospiOther,
+                TradingPhase::Continuous,
+                Some(0.06),
+            ),
+            (
+                InstrumentCategory::KospiOther,
+                TradingPhase::ClosingAuction,
+                Some(0.04),
+            ),
+            (
+                InstrumentCategory::KospiOther,
+                TradingPhase::OpeningAuction,
+                None,
+            ),
+            (
+                InstrumentCategory::KospiOther,
+                TradingPhase::PreMarket,
+                None,
+            ),
+            (
+                InstrumentCategory::KospiOther,
+                TradingPhase::AfterHours,
+                None,
+            ),
             // Kosdaq
-            (InstrumentCategory::Kosdaq, TradingPhase::Continuous, Some(0.06)),
-            (InstrumentCategory::Kosdaq, TradingPhase::ClosingAuction, Some(0.04)),
-            (InstrumentCategory::Kosdaq, TradingPhase::OpeningAuction, None),
+            (
+                InstrumentCategory::Kosdaq,
+                TradingPhase::Continuous,
+                Some(0.06),
+            ),
+            (
+                InstrumentCategory::Kosdaq,
+                TradingPhase::ClosingAuction,
+                Some(0.04),
+            ),
+            (
+                InstrumentCategory::Kosdaq,
+                TradingPhase::OpeningAuction,
+                None,
+            ),
             (InstrumentCategory::Kosdaq, TradingPhase::PreMarket, None),
             (InstrumentCategory::Kosdaq, TradingPhase::AfterHours, None),
         ];
@@ -2088,7 +2142,10 @@ mod tests {
     fn test_kospi200_index_load_invalid_date() {
         let result = Kospi200Index::load(123);
         assert!(result.is_err());
-        assert!(matches!(result.unwrap_err(), ViError::InvalidDate { date: 123 }));
+        assert!(matches!(
+            result.unwrap_err(),
+            ViError::InvalidDate { date: 123 }
+        ));
 
         let result2 = Kospi200Index::load(99999999);
         assert!(result2.is_err());

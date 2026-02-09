@@ -38,8 +38,8 @@
 //! assert!(matches!(tick_size_krw(-100), Err(TickError::NonPositivePrice(-100))));
 //! ```
 
-use std::path::Path;
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 use thiserror::Error;
 
 /// Errors that can occur when working with tick sizes.
@@ -113,7 +113,10 @@ impl TickTier {
     /// assert_eq!(tier.tick_size(), 1);
     /// ```
     pub const fn new(threshold: i64, tick_size: i64) -> Self {
-        Self { threshold, tick_size }
+        Self {
+            threshold,
+            tick_size,
+        }
     }
 
     /// Returns the threshold (upper bound, exclusive) for this tier.
@@ -210,7 +213,10 @@ impl TickTable {
             }
         }
 
-        Ok(Self { tiers, effective_from })
+        Ok(Self {
+            tiers,
+            effective_from,
+        })
     }
 
     /// Loads a tick table from a JSON configuration file.
@@ -237,10 +243,10 @@ impl TickTable {
     pub fn load_from_config(path: &Path) -> Result<Self, TickError> {
         let content = std::fs::read_to_string(path)
             .map_err(|e| TickError::ConfigLoadError(format!("failed to read file: {}", e)))?;
-        
+
         let table: TickTable = serde_json::from_str(&content)
             .map_err(|e| TickError::ConfigLoadError(format!("failed to parse JSON: {}", e)))?;
-        
+
         // Validate the loaded table
         if table.tiers.is_empty() {
             return Err(TickError::InvalidTickTable("tiers cannot be empty".into()));
@@ -378,7 +384,8 @@ impl Default for TickTable {
 /// assert_eq!(tick_size_krw(1001).unwrap(), 5);
 /// ```
 pub fn tick_size_krw(price: i64) -> Result<i64, TickError> {
-    static DEFAULT_TABLE: std::sync::LazyLock<TickTable> = std::sync::LazyLock::new(TickTable::default);
+    static DEFAULT_TABLE: std::sync::LazyLock<TickTable> =
+        std::sync::LazyLock::new(TickTable::default);
     DEFAULT_TABLE.tick_size(price)
 }
 
@@ -464,6 +471,7 @@ pub fn validate_tick_aligned(price: i64) -> Result<(), TickError> {
 }
 
 #[cfg(test)]
+#[allow(clippy::clone_on_copy)]
 mod tests {
     use super::*;
 
@@ -640,17 +648,26 @@ mod tests {
 
     #[test]
     fn test_zero_price_error() {
-        assert!(matches!(tick_size_krw(0), Err(TickError::NonPositivePrice(0))));
+        assert!(matches!(
+            tick_size_krw(0),
+            Err(TickError::NonPositivePrice(0))
+        ));
     }
 
     #[test]
     fn test_negative_price_error() {
-        assert!(matches!(tick_size_krw(-100), Err(TickError::NonPositivePrice(-100))));
+        assert!(matches!(
+            tick_size_krw(-100),
+            Err(TickError::NonPositivePrice(-100))
+        ));
     }
 
     #[test]
     fn test_negative_one_error() {
-        assert!(matches!(tick_size_krw(-1), Err(TickError::NonPositivePrice(-1))));
+        assert!(matches!(
+            tick_size_krw(-1),
+            Err(TickError::NonPositivePrice(-1))
+        ));
     }
 
     // ==========================================================================
@@ -666,10 +683,7 @@ mod tests {
 
     #[test]
     fn test_tick_table_custom() {
-        let tiers = vec![
-            TickTier::new(1000, 1),
-            TickTier::new(i64::MAX, 10),
-        ];
+        let tiers = vec![TickTier::new(1000, 1), TickTier::new(i64::MAX, 10)];
         let table = TickTable::new(tiers, 20250101).unwrap();
         assert_eq!(table.tick_size(500).unwrap(), 1);
         assert_eq!(table.tick_size(1500).unwrap(), 10);
@@ -763,11 +777,20 @@ mod tests {
         let err = TickError::NonPositivePrice(-100);
         assert_eq!(format!("{}", err), "price must be positive, got -100");
 
-        let err = TickError::NotAligned { price: 1003, tick: 5 };
-        assert_eq!(format!("{}", err), "price 1003 is not aligned to tick size 5");
+        let err = TickError::NotAligned {
+            price: 1003,
+            tick: 5,
+        };
+        assert_eq!(
+            format!("{}", err),
+            "price 1003 is not aligned to tick size 5"
+        );
 
         let err = TickError::Overflow;
-        assert_eq!(format!("{}", err), "arithmetic overflow during tick calculation");
+        assert_eq!(
+            format!("{}", err),
+            "arithmetic overflow during tick calculation"
+        );
     }
 
     // ==========================================================================
@@ -927,7 +950,13 @@ mod tests {
     #[test]
     fn test_validate_tick_aligned_error_details() {
         let err = validate_tick_aligned(1003);
-        assert!(matches!(err, Err(TickError::NotAligned { price: 1003, tick: 5 })));
+        assert!(matches!(
+            err,
+            Err(TickError::NotAligned {
+                price: 1003,
+                tick: 5
+            })
+        ));
 
         let err = validate_tick_aligned(0);
         assert!(matches!(err, Err(TickError::NonPositivePrice(0))));

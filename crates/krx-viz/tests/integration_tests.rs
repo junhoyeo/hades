@@ -10,6 +10,8 @@
 //! - Adapter conversion accuracy
 //! - Output format verification
 
+#![allow(clippy::field_reassign_with_default, clippy::needless_range_loop)]
+
 use krx_backtest_core::{BacktestMetrics, CrossSectionalResult};
 use krx_data::OHLCV;
 use krx_viz::adapters::{
@@ -87,8 +89,6 @@ fn sample_ohlcv(n: usize) -> Vec<OHLCV> {
         .collect()
 }
 
-
-
 /// Creates sample MonthlyReturns for testing
 fn sample_monthly_returns() -> MonthlyReturns {
     MonthlyReturns {
@@ -147,7 +147,10 @@ fn test_equity_curve_png_smoke() {
         // Verify PNG header (magic bytes: 89 50 4E 47 0D 0A 1A 0A)
         let bytes = fs::read(&path).unwrap();
         assert!(bytes.len() > 8, "PNG file too small");
-        assert_eq!(&bytes[0..8], &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+        assert_eq!(
+            &bytes[0..8],
+            &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+        );
     }
 
     #[cfg(not(feature = "png"))]
@@ -172,7 +175,10 @@ fn test_drawdown_png_smoke() {
 
         let bytes = fs::read(&path).unwrap();
         assert!(bytes.len() > 1000, "PNG file seems too small");
-        assert_eq!(&bytes[0..8], &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+        assert_eq!(
+            &bytes[0..8],
+            &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+        );
     }
 
     #[cfg(not(feature = "png"))]
@@ -196,7 +202,10 @@ fn test_rolling_sharpe_png_smoke() {
         assert!(path.exists(), "PNG file was not created");
 
         let bytes = fs::read(&path).unwrap();
-        assert_eq!(&bytes[0..8], &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+        assert_eq!(
+            &bytes[0..8],
+            &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+        );
     }
 
     #[cfg(not(feature = "png"))]
@@ -220,7 +229,10 @@ fn test_monthly_heatmap_png_smoke() {
         assert!(path.exists(), "PNG file was not created");
 
         let bytes = fs::read(&path).unwrap();
-        assert_eq!(&bytes[0..8], &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+        assert_eq!(
+            &bytes[0..8],
+            &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+        );
     }
 
     #[cfg(not(feature = "png"))]
@@ -240,7 +252,12 @@ fn test_trade_markers_png_smoke() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("trade_markers.png");
 
-    let result = draw_trade_markers_ohlcv(&ohlcv, &trades, path.to_str().unwrap(), &ChartConfig::default());
+    let result = draw_trade_markers_ohlcv(
+        &ohlcv,
+        &trades,
+        path.to_str().unwrap(),
+        &ChartConfig::default(),
+    );
 
     #[cfg(feature = "png")]
     {
@@ -248,7 +265,10 @@ fn test_trade_markers_png_smoke() {
         assert!(path.exists(), "PNG file was not created");
 
         let bytes = fs::read(&path).unwrap();
-        assert_eq!(&bytes[0..8], &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+        assert_eq!(
+            &bytes[0..8],
+            &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+        );
     }
 
     #[cfg(not(feature = "png"))]
@@ -276,8 +296,14 @@ fn test_equity_curve_svg_smoke() {
         assert!(path.exists(), "SVG file was not created");
 
         let content = fs::read_to_string(&path).unwrap();
-        assert!(content.contains("<svg"), "Not a valid SVG: missing <svg tag");
-        assert!(content.contains("</svg>"), "Not a valid SVG: missing closing tag");
+        assert!(
+            content.contains("<svg"),
+            "Not a valid SVG: missing <svg tag"
+        );
+        assert!(
+            content.contains("</svg>"),
+            "Not a valid SVG: missing closing tag"
+        );
     }
 
     #[cfg(not(feature = "svg"))]
@@ -302,7 +328,10 @@ fn test_drawdown_svg_smoke() {
         assert!(path.exists(), "SVG file was not created");
 
         let content = fs::read_to_string(&path).unwrap();
-        assert!(content.contains("<svg"), "Not a valid SVG: missing <svg tag");
+        assert!(
+            content.contains("<svg"),
+            "Not a valid SVG: missing <svg tag"
+        );
     }
 
     #[cfg(not(feature = "svg"))]
@@ -607,8 +636,16 @@ fn test_full_report_generation() {
         let equity_size = fs::metadata(&equity_path).unwrap().len();
         let drawdown_size = fs::metadata(&drawdown_path).unwrap().len();
 
-        assert!(equity_size > 1000, "Equity chart too small: {}", equity_size);
-        assert!(drawdown_size > 1000, "Drawdown chart too small: {}", drawdown_size);
+        assert!(
+            equity_size > 1000,
+            "Equity chart too small: {}",
+            equity_size
+        );
+        assert!(
+            drawdown_size > 1000,
+            "Drawdown chart too small: {}",
+            drawdown_size
+        );
     }
 
     #[cfg(not(feature = "png"))]
@@ -905,8 +942,12 @@ fn test_metrics_to_table_rows_accuracy() {
     assert!(row_names.contains(&"Total Trades"));
 
     // Verify specific values are formatted correctly
-    assert!(rows.iter().any(|(n, v)| *n == "Total Return" && v == "25.34%"));
-    assert!(rows.iter().any(|(n, v)| *n == "Sharpe Ratio" && v == "1.52"));
+    assert!(rows
+        .iter()
+        .any(|(n, v)| *n == "Total Return" && v == "25.34%"));
+    assert!(rows
+        .iter()
+        .any(|(n, v)| *n == "Sharpe Ratio" && v == "1.52"));
     assert!(rows.iter().any(|(n, v)| *n == "Total Trades" && v == "47"));
 }
 
@@ -1009,11 +1050,7 @@ fn test_png_header_verification() {
 
         // PNG signature: 89 50 4E 47 0D 0A 1A 0A
         let png_signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-        assert_eq!(
-            &bytes[0..8],
-            &png_signature,
-            "Invalid PNG header"
-        );
+        assert_eq!(&bytes[0..8], &png_signature, "Invalid PNG header");
 
         // Should also have IHDR chunk after signature
         // IHDR chunk starts at byte 8: length (4) + "IHDR" (4)

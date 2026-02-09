@@ -613,8 +613,5 @@ mod tests {
             assert!(create_drawing_area("test.png", &png_config).is_ok());
             assert!(create_drawing_area("test.svg", &svg_config).is_ok());
         }
-
-        // Always pass - the actual test logic is in the cfg blocks above
-        assert!(true);
     }
 }

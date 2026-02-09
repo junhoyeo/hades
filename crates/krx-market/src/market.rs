@@ -89,6 +89,7 @@ impl std::fmt::Display for KoreaMarket {
 }
 
 #[cfg(test)]
+#[allow(clippy::clone_on_copy)]
 mod tests {
     use super::*;
 

@@ -14,6 +14,8 @@
 //! - November: LigaChem (141080) - Biotech research
 //! - December: Rainbow Robotics (277810) - Collaborative robots (beta ~1.74)
 
+#![allow(dead_code)]
+
 use std::collections::HashMap;
 use std::env;
 use std::path::PathBuf;

@@ -453,6 +453,7 @@ impl GeneratedReport {
 // ============================================================================
 
 #[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
     use std::fs;
@@ -550,9 +551,7 @@ mod tests {
             include: ReportCharts::none(),
         };
 
-        let result = BacktestReport::new(&metrics)
-            .with_config(config)
-            .generate();
+        let result = BacktestReport::new(&metrics).with_config(config).generate();
 
         assert!(result.is_ok());
         assert!(output_dir.exists());
@@ -576,8 +575,8 @@ mod tests {
             include: ReportCharts {
                 equity_curve: true,
                 drawdown: true,
-                monthly_heatmap: false,  // Skip - needs more data
-                rolling_sharpe: false,   // Skip - needs more data (252+ days)
+                monthly_heatmap: false, // Skip - needs more data
+                rolling_sharpe: false,  // Skip - needs more data (252+ days)
                 trade_markers: false,
                 metrics_table: false,
             },
@@ -607,7 +606,11 @@ mod tests {
             let equity_size = fs::metadata(&equity_path).unwrap().len();
             let drawdown_size = fs::metadata(&drawdown_path).unwrap().len();
 
-            assert!(equity_size > 1000, "Equity chart too small: {}", equity_size);
+            assert!(
+                equity_size > 1000,
+                "Equity chart too small: {}",
+                equity_size
+            );
             assert!(
                 drawdown_size > 1000,
                 "Drawdown chart too small: {}",
@@ -670,9 +673,7 @@ mod tests {
         };
 
         // Without cross_sectional, chart generation should be skipped
-        let result = BacktestReport::new(&metrics)
-            .with_config(config)
-            .generate();
+        let result = BacktestReport::new(&metrics).with_config(config).generate();
 
         assert!(result.is_ok());
         let report = result.unwrap();

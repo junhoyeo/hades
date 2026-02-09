@@ -493,6 +493,11 @@ impl DataProvider for ParquetDataProvider {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::iter_cloned_collect,
+    clippy::too_many_arguments,
+    clippy::type_complexity
+)]
 mod tests {
     use super::*;
     use arrow::array::ArrayRef;

@@ -133,7 +133,7 @@ pub struct CrossSectionalResult {
     ///
     /// Each element represents the percentage change in portfolio value
     /// from the previous day (e.g., 0.01 = 1% daily return).
-    /// 
+    ///
     /// This vector allows:
     /// - Equity curve reconstruction: cumulative product of (1 + returns)
     /// - Custom metric calculation (e.g., rolling Sharpe)
@@ -390,12 +390,12 @@ impl CrossSectionalResult {
     pub fn equity_curve(&self) -> Vec<f64> {
         let mut curve = Vec::with_capacity(self.daily_returns.len() + 1);
         curve.push(1.0);
-        
+
         for &ret in &self.daily_returns {
             let prev = *curve.last().unwrap();
             curve.push(prev * (1.0 + ret));
         }
-        
+
         curve
     }
 
@@ -432,8 +432,16 @@ impl fmt::Display for CrossSectionalResult {
         writeln!(f, "==============================================")?;
         writeln!(f)?;
         writeln!(f, "Returns")?;
-        writeln!(f, "   Total Return:    {:>+10.2}%", self.total_return_percent())?;
-        writeln!(f, "   Avg Daily:       {:>+10.4}%", self.avg_daily_return() * 100.0)?;
+        writeln!(
+            f,
+            "   Total Return:    {:>+10.2}%",
+            self.total_return_percent()
+        )?;
+        writeln!(
+            f,
+            "   Avg Daily:       {:>+10.4}%",
+            self.avg_daily_return() * 100.0
+        )?;
         writeln!(f)?;
         writeln!(f, "Risk-Adjusted")?;
         writeln!(f, "   Sharpe Ratio:    {:>10.2}", self.sharpe_ratio)?;
@@ -441,7 +449,11 @@ impl fmt::Display for CrossSectionalResult {
         writeln!(f, "   Calmar Ratio:    {:>10.2}", self.calmar_ratio)?;
         writeln!(f)?;
         writeln!(f, "Risk")?;
-        writeln!(f, "   Max Drawdown:    {:>10.2}%", self.max_drawdown_percent())?;
+        writeln!(
+            f,
+            "   Max Drawdown:    {:>10.2}%",
+            self.max_drawdown_percent()
+        )?;
         writeln!(f)?;
         writeln!(f, "Trading")?;
         writeln!(f, "   Trades:          {:>10}", self.num_trades)?;
@@ -458,9 +470,9 @@ impl fmt::Display for CrossSectionalResult {
 // Cross-Sectional Ranking Backtest Function
 // ============================================================================
 
-use ndarray::Array2;
 use crate::config::CrossSectionalConfig;
 use crate::ranking::top_k_indices;
+use ndarray::Array2;
 
 /// Runs a cross-sectional ranking backtest for Korean stocks.
 ///
@@ -650,6 +662,7 @@ pub fn run_ranking_backtest(
 }
 
 #[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
 
@@ -674,12 +687,9 @@ mod tests {
     #[test]
     fn test_cross_sectional_result_new() {
         let returns = vec![0.01, 0.02, -0.01];
-        let result = CrossSectionalResult::new(
-            0.25, 1.5, 2.0, -0.10, 2.5, 0.55, 1.4,
-            returns.clone(),
-            100,
-        );
-        
+        let result =
+            CrossSectionalResult::new(0.25, 1.5, 2.0, -0.10, 2.5, 0.55, 1.4, returns.clone(), 100);
+
         assert_eq!(result.total_return, 0.25);
         assert_eq!(result.sharpe_ratio, 1.5);
         assert_eq!(result.sortino_ratio, 2.0);
@@ -818,10 +828,10 @@ mod tests {
 
         let equity = result.equity_curve();
         assert_eq!(equity.len(), 4);
-        assert!((equity[0] - 1.0).abs() < 1e-10);      // Start at 1.0
-        assert!((equity[1] - 1.10).abs() < 1e-10);     // 1.0 * 1.10 = 1.10
-        assert!((equity[2] - 1.045).abs() < 1e-10);    // 1.10 * 0.95 = 1.045
-        assert!((equity[3] - 1.1286).abs() < 1e-4);    // 1.045 * 1.08 = 1.1286
+        assert!((equity[0] - 1.0).abs() < 1e-10); // Start at 1.0
+        assert!((equity[1] - 1.10).abs() < 1e-10); // 1.0 * 1.10 = 1.10
+        assert!((equity[2] - 1.045).abs() < 1e-10); // 1.10 * 0.95 = 1.045
+        assert!((equity[3] - 1.1286).abs() < 1e-4); // 1.045 * 1.08 = 1.1286
     }
 
     #[test]
@@ -831,10 +841,10 @@ mod tests {
 
         let equity = result.equity_curve();
         assert_eq!(equity.len(), 5);
-        
+
         // Should be monotonically increasing
         for i in 1..equity.len() {
-            assert!(equity[i] > equity[i-1]);
+            assert!(equity[i] > equity[i - 1]);
         }
     }
 
@@ -845,10 +855,10 @@ mod tests {
 
         let equity = result.equity_curve();
         assert_eq!(equity.len(), 4);
-        
+
         // Should be monotonically decreasing
         for i in 1..equity.len() {
-            assert!(equity[i] < equity[i-1]);
+            assert!(equity[i] < equity[i - 1]);
         }
     }
 
@@ -887,7 +897,13 @@ mod tests {
     #[test]
     fn test_clone() {
         let result = CrossSectionalResult::new(
-            0.25, 1.5, 2.0, -0.10, 2.5, 0.55, 1.4,
+            0.25,
+            1.5,
+            2.0,
+            -0.10,
+            2.5,
+            0.55,
+            1.4,
             vec![0.01, 0.02, -0.01],
             100,
         );
@@ -899,7 +915,13 @@ mod tests {
     #[test]
     fn test_partial_eq() {
         let result1 = CrossSectionalResult::new(
-            0.25, 1.5, 2.0, -0.10, 2.5, 0.55, 1.4,
+            0.25,
+            1.5,
+            2.0,
+            -0.10,
+            2.5,
+            0.55,
+            1.4,
             vec![0.01, 0.02, -0.01],
             100,
         );
@@ -928,7 +950,13 @@ mod tests {
     #[test]
     fn test_display() {
         let result = CrossSectionalResult::new(
-            0.35, 1.5, 2.0, -0.12, 2.92, 0.58, 1.6,
+            0.35,
+            1.5,
+            2.0,
+            -0.12,
+            2.92,
+            0.58,
+            1.6,
             vec![0.01, -0.005, 0.02, 0.008, -0.003],
             150,
         );
@@ -957,15 +985,15 @@ mod tests {
     fn test_realistic_momentum_backtest() {
         // Simulate a moderately successful momentum strategy
         let result = CrossSectionalResult {
-            total_return: 0.45,        // 45% total return over period
-            sharpe_ratio: 1.2,         // Above average Sharpe
-            sortino_ratio: 1.8,        // Good downside protection
-            max_drawdown: -0.15,       // 15% max drawdown
-            calmar_ratio: 3.0,         // 0.45 / 0.15 = 3.0
-            win_rate: 0.52,            // 52% win rate
-            profit_factor: 1.4,        // Good profit factor
+            total_return: 0.45,             // 45% total return over period
+            sharpe_ratio: 1.2,              // Above average Sharpe
+            sortino_ratio: 1.8,             // Good downside protection
+            max_drawdown: -0.15,            // 15% max drawdown
+            calmar_ratio: 3.0,              // 0.45 / 0.15 = 3.0
+            win_rate: 0.52,                 // 52% win rate
+            profit_factor: 1.4,             // Good profit factor
             daily_returns: vec![0.01; 252], // ~252 trading days
-            num_trades: 120,           // ~10 trades per month
+            num_trades: 120,                // ~10 trades per month
         };
 
         assert!(result.is_profitable());
@@ -979,13 +1007,13 @@ mod tests {
     fn test_losing_strategy() {
         // Simulate a losing strategy
         let result = CrossSectionalResult {
-            total_return: -0.20,       // -20% total return
-            sharpe_ratio: -0.5,        // Negative Sharpe
-            sortino_ratio: -0.3,       // Negative Sortino
-            max_drawdown: -0.30,       // 30% max drawdown
-            calmar_ratio: -0.67,       // Negative Calmar
-            win_rate: 0.40,            // 40% win rate
-            profit_factor: 0.70,       // Poor profit factor
+            total_return: -0.20,              // -20% total return
+            sharpe_ratio: -0.5,               // Negative Sharpe
+            sortino_ratio: -0.3,              // Negative Sortino
+            max_drawdown: -0.30,              // 30% max drawdown
+            calmar_ratio: -0.67,              // Negative Calmar
+            win_rate: 0.40,                   // 40% win rate
+            profit_factor: 0.70,              // Poor profit factor
             daily_returns: vec![-0.001; 200], // Consistent losses
             num_trades: 80,
         };
@@ -1000,15 +1028,15 @@ mod tests {
     fn test_korean_market_scenario() {
         // Test with KOSPI momentum strategy characteristics
         let result = CrossSectionalResult {
-            total_return: 0.25,        // 25% return
-            sharpe_ratio: 0.95,        // Close to 1.0
-            sortino_ratio: 1.3,        // Better than Sharpe due to positive skew
-            max_drawdown: -0.18,       // 18% drawdown (reasonable for momentum)
-            calmar_ratio: 1.39,        // 0.25 / 0.18 = 1.39
-            win_rate: 0.48,            // Below 50% but profitable due to asymmetric gains
-            profit_factor: 1.25,       // Winners bigger than losers
+            total_return: 0.25,              // 25% return
+            sharpe_ratio: 0.95,              // Close to 1.0
+            sortino_ratio: 1.3,              // Better than Sharpe due to positive skew
+            max_drawdown: -0.18,             // 18% drawdown (reasonable for momentum)
+            calmar_ratio: 1.39,              // 0.25 / 0.18 = 1.39
+            win_rate: 0.48,                  // Below 50% but profitable due to asymmetric gains
+            profit_factor: 1.25,             // Winners bigger than losers
             daily_returns: vec![0.001; 252], // 252 Korean trading days
-            num_trades: 240,           // ~20 trades per month (active strategy)
+            num_trades: 240,                 // ~20 trades per month (active strategy)
         };
 
         assert!(result.is_profitable());
@@ -1020,16 +1048,8 @@ mod tests {
     fn test_run_ranking_backtest_basic() {
         use ndarray::array;
 
-        let prices = array![
-            [100.0, 200.0],
-            [105.0, 195.0],
-            [110.0, 190.0],
-        ];
-        let rankings = array![
-            [1.0, 2.0],
-            [2.0, 1.0],
-            [1.0, 2.0],
-        ];
+        let prices = array![[100.0, 200.0], [105.0, 195.0], [110.0, 190.0],];
+        let rankings = array![[1.0, 2.0], [2.0, 1.0], [1.0, 2.0],];
 
         let config = CrossSectionalConfig::default();
         let result = run_ranking_backtest(&prices, &rankings, 0.5, &config);
@@ -1056,14 +1076,8 @@ mod tests {
     fn test_run_ranking_backtest_mismatched_dimensions() {
         use ndarray::array;
 
-        let prices = array![
-            [100.0, 200.0],
-            [105.0, 195.0],
-        ];
-        let rankings = array![
-            [1.0, 2.0, 3.0],
-            [2.0, 1.0, 3.0],
-        ];
+        let prices = array![[100.0, 200.0], [105.0, 195.0],];
+        let rankings = array![[1.0, 2.0, 3.0], [2.0, 1.0, 3.0],];
 
         let config = CrossSectionalConfig::default();
         let result = run_ranking_backtest(&prices, &rankings, 0.5, &config);
@@ -1076,16 +1090,8 @@ mod tests {
     fn test_run_ranking_backtest_single_asset() {
         use ndarray::array;
 
-        let prices = array![
-            [100.0],
-            [105.0],
-            [110.0],
-        ];
-        let rankings = array![
-            [1.0],
-            [1.0],
-            [1.0],
-        ];
+        let prices = array![[100.0], [105.0], [110.0],];
+        let rankings = array![[1.0], [1.0], [1.0],];
 
         let config = CrossSectionalConfig::default();
         let result = run_ranking_backtest(&prices, &rankings, 1.0, &config);
@@ -1098,16 +1104,8 @@ mod tests {
     fn test_run_ranking_backtest_handles_nan_prices() {
         use ndarray::array;
 
-        let prices = array![
-            [100.0, 200.0],
-            [f64::NAN, 195.0],
-            [110.0, 190.0],
-        ];
-        let rankings = array![
-            [1.0, 2.0],
-            [2.0, 1.0],
-            [1.0, 2.0],
-        ];
+        let prices = array![[100.0, 200.0], [f64::NAN, 195.0], [110.0, 190.0],];
+        let rankings = array![[1.0, 2.0], [2.0, 1.0], [1.0, 2.0],];
 
         let config = CrossSectionalConfig::default();
         let result = run_ranking_backtest(&prices, &rankings, 0.5, &config);
@@ -1142,14 +1140,8 @@ mod tests {
     fn test_run_ranking_backtest_transaction_costs_applied() {
         use ndarray::array;
 
-        let prices = array![
-            [100.0, 100.0],
-            [100.0, 100.0],
-        ];
-        let rankings = array![
-            [1.0, 2.0],
-            [2.0, 1.0],
-        ];
+        let prices = array![[100.0, 100.0], [100.0, 100.0],];
+        let rankings = array![[1.0, 2.0], [2.0, 1.0],];
 
         let mut config = CrossSectionalConfig::default();
         config.commission_bps = 0.0;

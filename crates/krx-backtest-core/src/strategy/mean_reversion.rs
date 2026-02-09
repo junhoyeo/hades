@@ -254,6 +254,7 @@ pub fn score_mean_reversion_default(bars: &[OHLCV]) -> Option<f64> {
 }
 
 #[cfg(test)]
+#[allow(clippy::needless_range_loop)]
 mod tests {
     use super::*;
 

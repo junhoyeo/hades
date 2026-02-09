@@ -18,6 +18,8 @@
 //! - 3 Selection Methods (Momentum, VolumeBreakout, Random)
 //! - 2 Entry Methods (Day1, GapDown)
 
+#![allow(clippy::ptr_arg)]
+
 use krx_backtest_core::strategy::{
     BacktestConfig, BacktestResult, EntryMethod, FilterPreset, MarketFilter, RotationPeriod,
     SelectionMethod, TradeLog, run_backtest, run_detailed_backtest, BASKET_SIZE, INITIAL_CAPITAL,

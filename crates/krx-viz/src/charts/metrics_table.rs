@@ -204,7 +204,10 @@ pub fn format_comparison_table(
 
 /// Prints metrics table to stdout
 pub fn print_metrics_table(metrics: &BacktestMetrics) {
-    println!("{}", format_metrics_table(metrics, &MetricsTableConfig::default()));
+    println!(
+        "{}",
+        format_metrics_table(metrics, &MetricsTableConfig::default())
+    );
 }
 
 /// Prints comparison table to stdout
@@ -281,6 +284,7 @@ fn format_percent_signed(value: f64, decimals: usize) -> String {
 }
 
 #[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
 

@@ -259,8 +259,14 @@ pub fn rsi(prices: &[f64], period: usize) -> Vec<f64> {
 
     // Step 2: Separate gains and losses
     // Gain = positive change, Loss = absolute value of negative change
-    let gains: Vec<f64> = changes.iter().map(|&c| if c > 0.0 { c } else { 0.0 }).collect();
-    let losses: Vec<f64> = changes.iter().map(|&c| if c < 0.0 { -c } else { 0.0 }).collect();
+    let gains: Vec<f64> = changes
+        .iter()
+        .map(|&c| if c > 0.0 { c } else { 0.0 })
+        .collect();
+    let losses: Vec<f64> = changes
+        .iter()
+        .map(|&c| if c < 0.0 { -c } else { 0.0 })
+        .collect();
 
     // Step 3: Calculate initial average gain/loss (SMA of first `period` values)
     let mut avg_gain: f64 = gains[..period].iter().sum::<f64>() / period as f64;
@@ -455,7 +461,12 @@ pub fn macd(
 /// Calculate MACD with configuration struct.
 #[inline]
 pub fn macd_with_config(prices: &[f64], config: &MacdConfig) -> MacdResult {
-    macd(prices, config.fast_period, config.slow_period, config.signal_period)
+    macd(
+        prices,
+        config.fast_period,
+        config.slow_period,
+        config.signal_period,
+    )
 }
 
 /// Calculate Stochastic Oscillator (스토캐스틱 오실레이터).
@@ -614,11 +625,11 @@ pub fn stochastic(
 
     for i in first_valid_raw_k..n {
         let start = i + 1 - config.k_period;
-        
+
         // Find highest high and lowest low in the window
         let mut highest_high = f64::NEG_INFINITY;
         let mut lowest_low = f64::INFINITY;
-        
+
         for j in start..=i {
             if high[j] > highest_high {
                 highest_high = high[j];
@@ -651,7 +662,7 @@ pub fn stochastic(
     // Step 3: Calculate %D as SMA of %K
     // First valid %K is at index: first_valid_raw_k + (k_smoothing - 1)
     let first_valid_k = first_valid_raw_k + config.k_smoothing - 1;
-    
+
     // If not enough data for %K, return with all NaN %D
     if first_valid_k >= n {
         return StochasticResult {
@@ -690,6 +701,7 @@ pub fn stochastic_default(high: &[f64], low: &[f64], close: &[f64]) -> Stochasti
 }
 
 #[cfg(test)]
+#[allow(clippy::needless_range_loop)]
 mod tests {
     use super::*;
 
@@ -952,7 +964,9 @@ mod tests {
 
     #[test]
     fn test_rsi_period_7() {
-        let prices: Vec<f64> = (0..20).map(|i| 100.0 + (i as f64 * 0.5).sin() * 10.0).collect();
+        let prices: Vec<f64> = (0..20)
+            .map(|i| 100.0 + (i as f64 * 0.5).sin() * 10.0)
+            .collect();
         let rsi_values = rsi(&prices, 7);
 
         for i in 0..7 {
@@ -967,7 +981,9 @@ mod tests {
 
     #[test]
     fn test_rsi_period_21() {
-        let prices: Vec<f64> = (0..30).map(|i| 100.0 + (i as f64 * 0.3).sin() * 10.0).collect();
+        let prices: Vec<f64> = (0..30)
+            .map(|i| 100.0 + (i as f64 * 0.3).sin() * 10.0)
+            .collect();
         let rsi_values = rsi(&prices, 21);
 
         for i in 0..21 {
@@ -1146,7 +1162,9 @@ mod tests {
 
     #[test]
     fn test_macd_histogram_calculation() {
-        let prices: Vec<f64> = (0..50).map(|i| 100.0 + (i as f64 * 0.5).sin() * 10.0).collect();
+        let prices: Vec<f64> = (0..50)
+            .map(|i| 100.0 + (i as f64 * 0.5).sin() * 10.0)
+            .collect();
         let result = macd(&prices, 12, 26, 9);
 
         for i in 0..50 {
@@ -1222,7 +1240,10 @@ mod tests {
         assert!(valid_count > 0, "Should have valid MACD values");
 
         for &v in result.macd_line.iter().filter(|v| !v.is_nan()) {
-            assert!(v > -10000.0 && v < 10000.0, "MACD values should be reasonable");
+            assert!(
+                v > -10000.0 && v < 10000.0,
+                "MACD values should be reasonable"
+            );
         }
     }
 
@@ -1243,7 +1264,10 @@ mod tests {
         let prices: Vec<f64> = (0..15).map(|i| 100.0 + i as f64).collect();
         let result = macd(&prices, 3, 5, 2);
 
-        assert!(!result.macd_line[4].is_nan(), "First valid MACD should be at index 4");
+        assert!(
+            !result.macd_line[4].is_nan(),
+            "First valid MACD should be at index 4"
+        );
     }
 
     #[test]
@@ -1365,16 +1389,16 @@ mod tests {
     #[test]
     fn test_stochastic_range_0_to_100() {
         let high = vec![
-            105.0, 106.0, 107.0, 106.5, 108.0, 109.0, 108.5, 110.0, 111.0, 110.5,
-            112.0, 113.0, 112.5, 114.0, 115.0, 114.5, 116.0, 117.0, 116.5, 118.0,
+            105.0, 106.0, 107.0, 106.5, 108.0, 109.0, 108.5, 110.0, 111.0, 110.5, 112.0, 113.0,
+            112.5, 114.0, 115.0, 114.5, 116.0, 117.0, 116.5, 118.0,
         ];
         let low = vec![
-            100.0, 101.0, 102.0, 101.5, 103.0, 104.0, 103.5, 105.0, 106.0, 105.5,
-            107.0, 108.0, 107.5, 109.0, 110.0, 109.5, 111.0, 112.0, 111.5, 113.0,
+            100.0, 101.0, 102.0, 101.5, 103.0, 104.0, 103.5, 105.0, 106.0, 105.5, 107.0, 108.0,
+            107.5, 109.0, 110.0, 109.5, 111.0, 112.0, 111.5, 113.0,
         ];
         let close = vec![
-            103.0, 104.0, 105.0, 104.5, 106.0, 107.0, 106.5, 108.0, 109.0, 108.5,
-            110.0, 111.0, 110.5, 112.0, 113.0, 112.5, 114.0, 115.0, 114.5, 116.0,
+            103.0, 104.0, 105.0, 104.5, 106.0, 107.0, 106.5, 108.0, 109.0, 108.5, 110.0, 111.0,
+            110.5, 112.0, 113.0, 112.5, 114.0, 115.0, 114.5, 116.0,
         ];
 
         let config = StochasticConfig::default();
@@ -1494,16 +1518,16 @@ mod tests {
     #[test]
     fn test_stochastic_d_is_sma_of_k() {
         let high = vec![
-            105.0, 106.0, 107.0, 108.0, 109.0, 110.0, 111.0, 112.0, 113.0, 114.0,
-            115.0, 116.0, 117.0, 118.0, 119.0, 120.0, 121.0, 122.0, 123.0, 124.0,
+            105.0, 106.0, 107.0, 108.0, 109.0, 110.0, 111.0, 112.0, 113.0, 114.0, 115.0, 116.0,
+            117.0, 118.0, 119.0, 120.0, 121.0, 122.0, 123.0, 124.0,
         ];
         let low = vec![
-            100.0, 101.0, 102.0, 103.0, 104.0, 105.0, 106.0, 107.0, 108.0, 109.0,
-            110.0, 111.0, 112.0, 113.0, 114.0, 115.0, 116.0, 117.0, 118.0, 119.0,
+            100.0, 101.0, 102.0, 103.0, 104.0, 105.0, 106.0, 107.0, 108.0, 109.0, 110.0, 111.0,
+            112.0, 113.0, 114.0, 115.0, 116.0, 117.0, 118.0, 119.0,
         ];
         let close = vec![
-            102.0, 103.5, 104.0, 105.5, 106.0, 107.5, 108.0, 109.5, 110.0, 111.5,
-            112.0, 113.5, 114.0, 115.5, 116.0, 117.5, 118.0, 119.5, 120.0, 121.5,
+            102.0, 103.5, 104.0, 105.5, 106.0, 107.5, 108.0, 109.5, 110.0, 111.5, 112.0, 113.5,
+            114.0, 115.5, 116.0, 117.5, 118.0, 119.5, 120.0, 121.5,
         ];
 
         let config = StochasticConfig::new(5, 2, 3);
@@ -1595,19 +1619,19 @@ mod tests {
     #[test]
     fn test_stochastic_korean_stock_prices() {
         let high = vec![
-            52500.0, 53000.0, 52500.0, 54000.0, 53500.0, 55000.0, 54500.0, 56000.0,
-            55500.0, 57000.0, 56500.0, 58000.0, 57500.0, 59000.0, 58500.0, 60000.0,
-            59500.0, 61000.0, 60500.0, 62000.0,
+            52500.0, 53000.0, 52500.0, 54000.0, 53500.0, 55000.0, 54500.0, 56000.0, 55500.0,
+            57000.0, 56500.0, 58000.0, 57500.0, 59000.0, 58500.0, 60000.0, 59500.0, 61000.0,
+            60500.0, 62000.0,
         ];
         let low = vec![
-            51000.0, 51500.0, 51000.0, 52500.0, 52000.0, 53500.0, 53000.0, 54500.0,
-            54000.0, 55500.0, 55000.0, 56500.0, 56000.0, 57500.0, 57000.0, 58500.0,
-            58000.0, 59500.0, 59000.0, 60500.0,
+            51000.0, 51500.0, 51000.0, 52500.0, 52000.0, 53500.0, 53000.0, 54500.0, 54000.0,
+            55500.0, 55000.0, 56500.0, 56000.0, 57500.0, 57000.0, 58500.0, 58000.0, 59500.0,
+            59000.0, 60500.0,
         ];
         let close = vec![
-            52000.0, 52500.0, 51500.0, 53500.0, 53000.0, 54500.0, 54000.0, 55500.0,
-            55000.0, 56500.0, 56000.0, 57500.0, 57000.0, 58500.0, 58000.0, 59500.0,
-            59000.0, 60500.0, 60000.0, 61500.0,
+            52000.0, 52500.0, 51500.0, 53500.0, 53000.0, 54500.0, 54000.0, 55500.0, 55000.0,
+            56500.0, 56000.0, 57500.0, 57000.0, 58500.0, 58000.0, 59500.0, 59000.0, 60500.0,
+            60000.0, 61500.0,
         ];
 
         let config = StochasticConfig::new(5, 3, 3);

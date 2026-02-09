@@ -11,6 +11,8 @@
 //! - limit_order: 2% discount limit order with day 4 fallback
 //! - momentum_confirm: Only enter if first 3 days show +2% momentum
 
+#![allow(dead_code, clippy::explicit_counter_loop)]
+
 use std::collections::HashMap;
 use std::env;
 use std::path::PathBuf;

@@ -1047,6 +1047,7 @@ impl std::fmt::Display for CrossSectionalConfig {
 }
 
 #[cfg(test)]
+#[allow(clippy::clone_on_copy, clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
 

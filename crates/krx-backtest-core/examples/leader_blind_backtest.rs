@@ -10,6 +10,8 @@
 //! 2. **Systematic Stock Universe Selection**: Filter stocks by liquidity, value,
 //!    price, and activity metrics before each period.
 
+#![allow(dead_code)]
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use chrono::{Datelike, NaiveDate, Weekday};

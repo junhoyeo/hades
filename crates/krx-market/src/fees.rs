@@ -420,6 +420,7 @@ impl fmt::Display for Side {
 }
 
 #[cfg(test)]
+#[allow(clippy::clone_on_copy)]
 mod tests {
     use super::*;
     use std::collections::HashSet;
@@ -529,7 +530,9 @@ mod tests {
     #[test]
     fn test_pre_2023_kospi_rates() {
         let model = KoreanTransactionCostModel::default();
-        let rates = model.get_tax_rates_for_date(20220101, KoreaMarket::Kospi).unwrap();
+        let rates = model
+            .get_tax_rates_for_date(20220101, KoreaMarket::Kospi)
+            .unwrap();
 
         assert!((rates.stt_rate - 0.0010).abs() < 1e-10);
         assert!((rates.rural_tax_rate - 0.0015).abs() < 1e-10);
@@ -539,7 +542,9 @@ mod tests {
     #[test]
     fn test_pre_2023_kosdaq_rates() {
         let model = KoreanTransactionCostModel::default();
-        let rates = model.get_tax_rates_for_date(20220101, KoreaMarket::Kosdaq).unwrap();
+        let rates = model
+            .get_tax_rates_for_date(20220101, KoreaMarket::Kosdaq)
+            .unwrap();
 
         assert!((rates.stt_rate - 0.0025).abs() < 1e-10);
         assert!((rates.rural_tax_rate - 0.0000).abs() < 1e-10);
@@ -549,7 +554,9 @@ mod tests {
     #[test]
     fn test_2023_2024_kospi_rates() {
         let model = KoreanTransactionCostModel::default();
-        let rates = model.get_tax_rates_for_date(20230615, KoreaMarket::Kospi).unwrap();
+        let rates = model
+            .get_tax_rates_for_date(20230615, KoreaMarket::Kospi)
+            .unwrap();
 
         assert!((rates.stt_rate - 0.0005).abs() < 1e-10);
         assert!((rates.rural_tax_rate - 0.0015).abs() < 1e-10);
@@ -559,7 +566,9 @@ mod tests {
     #[test]
     fn test_2023_2024_kosdaq_rates() {
         let model = KoreanTransactionCostModel::default();
-        let rates = model.get_tax_rates_for_date(20240101, KoreaMarket::Kosdaq).unwrap();
+        let rates = model
+            .get_tax_rates_for_date(20240101, KoreaMarket::Kosdaq)
+            .unwrap();
 
         assert!((rates.stt_rate - 0.0020).abs() < 1e-10);
         assert!((rates.rural_tax_rate - 0.0000).abs() < 1e-10);
@@ -569,7 +578,9 @@ mod tests {
     #[test]
     fn test_2025_kospi_stt_eliminated() {
         let model = KoreanTransactionCostModel::default();
-        let rates = model.get_tax_rates_for_date(20250615, KoreaMarket::Kospi).unwrap();
+        let rates = model
+            .get_tax_rates_for_date(20250615, KoreaMarket::Kospi)
+            .unwrap();
 
         assert!((rates.stt_rate - 0.0000).abs() < 1e-10);
         assert!((rates.rural_tax_rate - 0.0015).abs() < 1e-10);
@@ -579,7 +590,9 @@ mod tests {
     #[test]
     fn test_2025_kosdaq_rates() {
         let model = KoreanTransactionCostModel::default();
-        let rates = model.get_tax_rates_for_date(20250615, KoreaMarket::Kosdaq).unwrap();
+        let rates = model
+            .get_tax_rates_for_date(20250615, KoreaMarket::Kosdaq)
+            .unwrap();
 
         assert!((rates.stt_rate - 0.0015).abs() < 1e-10);
         assert!((rates.rural_tax_rate - 0.0000).abs() < 1e-10);
@@ -589,7 +602,9 @@ mod tests {
     #[test]
     fn test_2026_kospi_stt_returns() {
         let model = KoreanTransactionCostModel::default();
-        let rates = model.get_tax_rates_for_date(20260101, KoreaMarket::Kospi).unwrap();
+        let rates = model
+            .get_tax_rates_for_date(20260101, KoreaMarket::Kospi)
+            .unwrap();
 
         assert!((rates.stt_rate - 0.0005).abs() < 1e-10);
         assert!((rates.rural_tax_rate - 0.0015).abs() < 1e-10);
@@ -599,7 +614,9 @@ mod tests {
     #[test]
     fn test_2026_kosdaq_rates() {
         let model = KoreanTransactionCostModel::default();
-        let rates = model.get_tax_rates_for_date(20260101, KoreaMarket::Kosdaq).unwrap();
+        let rates = model
+            .get_tax_rates_for_date(20260101, KoreaMarket::Kosdaq)
+            .unwrap();
 
         assert!((rates.stt_rate - 0.0015).abs() < 1e-10);
         assert!((rates.rural_tax_rate - 0.0000).abs() < 1e-10);
@@ -609,7 +626,9 @@ mod tests {
     #[test]
     fn test_far_future_rates() {
         let model = KoreanTransactionCostModel::default();
-        let rates = model.get_tax_rates_for_date(20501231, KoreaMarket::Kospi).unwrap();
+        let rates = model
+            .get_tax_rates_for_date(20501231, KoreaMarket::Kospi)
+            .unwrap();
         assert!((rates.total_rate() - 0.0020).abs() < 1e-10);
     }
 
@@ -618,7 +637,10 @@ mod tests {
         let model = KoreanTransactionCostModel::default();
         let result = model.get_tax_rates_for_date(20040101, KoreaMarket::Kospi);
         assert!(result.is_err());
-        assert!(matches!(result.unwrap_err(), FeeError::NoScheduleFound { .. }));
+        assert!(matches!(
+            result.unwrap_err(),
+            FeeError::NoScheduleFound { .. }
+        ));
     }
 
     #[test]
@@ -634,11 +656,14 @@ mod tests {
 
     #[test]
     fn test_model_with_custom_schedules() {
-        let custom_schedule = TaxSchedule::new(20200101, 20201231, KoreaMarket::Kospi, 0.0001, 0.0002);
-        let model = KoreanTransactionCostModel::new(10.0, 1000)
-            .with_schedules(vec![custom_schedule]);
+        let custom_schedule =
+            TaxSchedule::new(20200101, 20201231, KoreaMarket::Kospi, 0.0001, 0.0002);
+        let model =
+            KoreanTransactionCostModel::new(10.0, 1000).with_schedules(vec![custom_schedule]);
 
-        let rates = model.get_tax_rates_for_date(20200601, KoreaMarket::Kospi).unwrap();
+        let rates = model
+            .get_tax_rates_for_date(20200601, KoreaMarket::Kospi)
+            .unwrap();
         assert!((rates.stt_rate - 0.0001).abs() < 1e-10);
         assert!((rates.rural_tax_rate - 0.0002).abs() < 1e-10);
     }
@@ -653,42 +678,54 @@ mod tests {
     #[test]
     fn test_default_2025_kospi_stt_rate() {
         let model = KoreanTransactionCostModel::default_2025();
-        let rates = model.get_tax_rates_for_date(20250101, KoreaMarket::Kospi).unwrap();
+        let rates = model
+            .get_tax_rates_for_date(20250101, KoreaMarket::Kospi)
+            .unwrap();
         assert!((rates.stt_rate - 0.0000).abs() < 1e-10);
     }
 
     #[test]
     fn test_default_2025_kospi_rural_tax_rate() {
         let model = KoreanTransactionCostModel::default_2025();
-        let rates = model.get_tax_rates_for_date(20250101, KoreaMarket::Kospi).unwrap();
+        let rates = model
+            .get_tax_rates_for_date(20250101, KoreaMarket::Kospi)
+            .unwrap();
         assert!((rates.rural_tax_rate - 0.0015).abs() < 1e-10);
     }
 
     #[test]
     fn test_default_2025_kospi_total_rate() {
         let model = KoreanTransactionCostModel::default_2025();
-        let rates = model.get_tax_rates_for_date(20250101, KoreaMarket::Kospi).unwrap();
+        let rates = model
+            .get_tax_rates_for_date(20250101, KoreaMarket::Kospi)
+            .unwrap();
         assert!((rates.total_rate() - 0.0015).abs() < 1e-10);
     }
 
     #[test]
     fn test_default_2025_kosdaq_stt_rate() {
         let model = KoreanTransactionCostModel::default_2025();
-        let rates = model.get_tax_rates_for_date(20250101, KoreaMarket::Kosdaq).unwrap();
+        let rates = model
+            .get_tax_rates_for_date(20250101, KoreaMarket::Kosdaq)
+            .unwrap();
         assert!((rates.stt_rate - 0.0015).abs() < 1e-10);
     }
 
     #[test]
     fn test_default_2025_kosdaq_rural_tax_rate() {
         let model = KoreanTransactionCostModel::default_2025();
-        let rates = model.get_tax_rates_for_date(20250101, KoreaMarket::Kosdaq).unwrap();
+        let rates = model
+            .get_tax_rates_for_date(20250101, KoreaMarket::Kosdaq)
+            .unwrap();
         assert!((rates.rural_tax_rate - 0.0000).abs() < 1e-10);
     }
 
     #[test]
     fn test_default_2025_pre2023_kospi_stt_rate() {
         let model = KoreanTransactionCostModel::default_2025();
-        let rates = model.get_tax_rates_for_date(20220101, KoreaMarket::Kospi).unwrap();
+        let rates = model
+            .get_tax_rates_for_date(20220101, KoreaMarket::Kospi)
+            .unwrap();
         assert!((rates.stt_rate - 0.0010).abs() < 1e-10);
     }
 
@@ -702,21 +739,27 @@ mod tests {
     #[test]
     fn test_total_fee_krw_buy_kospi_2025() {
         let model = KoreanTransactionCostModel::default_2025();
-        let fee = model.total_fee_krw(10_000_000, Side::Buy, 20250615, KoreaMarket::Kospi).unwrap();
+        let fee = model
+            .total_fee_krw(10_000_000, Side::Buy, 20250615, KoreaMarket::Kospi)
+            .unwrap();
         assert_eq!(fee, 5000);
     }
 
     #[test]
     fn test_total_fee_krw_sell_kospi_2025() {
         let model = KoreanTransactionCostModel::default_2025();
-        let fee = model.total_fee_krw(10_000_000, Side::Sell, 20250615, KoreaMarket::Kospi).unwrap();
+        let fee = model
+            .total_fee_krw(10_000_000, Side::Sell, 20250615, KoreaMarket::Kospi)
+            .unwrap();
         assert_eq!(fee, 20000);
     }
 
     #[test]
     fn test_total_fee_krw_sell_kosdaq_2025() {
         let model = KoreanTransactionCostModel::default_2025();
-        let fee = model.total_fee_krw(10_000_000, Side::Sell, 20250615, KoreaMarket::Kosdaq).unwrap();
+        let fee = model
+            .total_fee_krw(10_000_000, Side::Sell, 20250615, KoreaMarket::Kosdaq)
+            .unwrap();
         assert_eq!(fee, 20000);
     }
 }

@@ -89,11 +89,11 @@ impl TradingPhase {
     /// ```
     pub fn start_minute(&self) -> u16 {
         match self {
-            TradingPhase::PreMarket => 480,        // 08:00
-            TradingPhase::OpeningAuction => 510,   // 08:30
-            TradingPhase::Continuous => 540,       // 09:00
-            TradingPhase::ClosingAuction => 920,   // 15:20
-            TradingPhase::AfterHours => 940,       // 15:40
+            TradingPhase::PreMarket => 480,      // 08:00
+            TradingPhase::OpeningAuction => 510, // 08:30
+            TradingPhase::Continuous => 540,     // 09:00
+            TradingPhase::ClosingAuction => 920, // 15:20
+            TradingPhase::AfterHours => 940,     // 15:40
         }
     }
 
@@ -110,11 +110,11 @@ impl TradingPhase {
     /// ```
     pub fn end_minute(&self) -> u16 {
         match self {
-            TradingPhase::PreMarket => 510,        // 08:30
-            TradingPhase::OpeningAuction => 540,   // 09:00
-            TradingPhase::Continuous => 920,       // 15:20
-            TradingPhase::ClosingAuction => 930,   // 15:30
-            TradingPhase::AfterHours => 960,       // 16:00
+            TradingPhase::PreMarket => 510,      // 08:30
+            TradingPhase::OpeningAuction => 540, // 09:00
+            TradingPhase::Continuous => 920,     // 15:20
+            TradingPhase::ClosingAuction => 930, // 15:30
+            TradingPhase::AfterHours => 960,     // 16:00
         }
     }
 
@@ -520,7 +520,7 @@ impl TradingSession {
                 (TradingPhase::OpeningAuction, 510, 540), // 08:30-09:00
                 (TradingPhase::Continuous, 540, 770),     // 09:00-12:50
                 (TradingPhase::ClosingAuction, 770, 780), // 12:50-13:00
-                // No AfterHours on half days
+                                                          // No AfterHours on half days
             ],
         }
     }
@@ -547,11 +547,11 @@ impl Default for TradingSession {
     fn default() -> Self {
         Self {
             phases: vec![
-                (TradingPhase::PreMarket, 480, 510),       // 08:00-08:30
-                (TradingPhase::OpeningAuction, 510, 540),  // 08:30-09:00
-                (TradingPhase::Continuous, 540, 920),      // 09:00-15:20
-                (TradingPhase::ClosingAuction, 920, 930),  // 15:20-15:30
-                (TradingPhase::AfterHours, 940, 960),      // 15:40-16:00
+                (TradingPhase::PreMarket, 480, 510),      // 08:00-08:30
+                (TradingPhase::OpeningAuction, 510, 540), // 08:30-09:00
+                (TradingPhase::Continuous, 540, 920),     // 09:00-15:20
+                (TradingPhase::ClosingAuction, 920, 930), // 15:20-15:30
+                (TradingPhase::AfterHours, 940, 960),     // 15:40-16:00
             ],
         }
     }
@@ -821,10 +821,7 @@ impl KrxCalendar {
     /// assert_eq!(session.phases().len(), 5);
     /// ```
     pub fn get_session(&self, date: i32) -> TradingSession {
-        self.half_days
-            .get(&date)
-            .cloned()
-            .unwrap_or_default()
+        self.half_days.get(&date).cloned().unwrap_or_default()
     }
 
     /// Removes a holiday from the calendar.
@@ -1084,9 +1081,7 @@ impl KrxCalendar {
             }
         }
 
-        current_date.year() * 10000
-            + current_date.month() as i32 * 100
-            + current_date.day() as i32
+        current_date.year() * 10000 + current_date.month() as i32 * 100 + current_date.day() as i32
     }
 
     /// Creates a KRX calendar pre-loaded with 2025 Korean holidays.
@@ -1189,6 +1184,7 @@ impl KrxCalendar {
 }
 
 #[cfg(test)]
+#[allow(clippy::clone_on_copy)]
 mod tests {
     use super::*;
 
@@ -1209,11 +1205,11 @@ mod tests {
     #[test]
     fn test_krx_calendar_add_holiday() {
         let mut calendar = KrxCalendar::new();
-        
+
         calendar.add_holiday(20250101);
         assert!(calendar.is_holiday(20250101));
         assert!(!calendar.is_holiday(20250102));
-        
+
         calendar.add_holiday(20250129);
         assert!(calendar.is_holiday(20250129));
         assert_eq!(calendar.holiday_count(), 2);
@@ -1223,7 +1219,7 @@ mod tests {
     fn test_krx_calendar_add_half_day() {
         let mut calendar = KrxCalendar::new();
         let session = TradingSession::half_day();
-        
+
         calendar.add_half_day(20251224, session);
         assert!(calendar.is_half_day(20251224));
         assert!(!calendar.is_half_day(20251225));
@@ -1234,7 +1230,7 @@ mod tests {
     fn test_krx_calendar_get_session_half_day() {
         let mut calendar = KrxCalendar::new();
         calendar.add_half_day(20251224, TradingSession::half_day());
-        
+
         let session = calendar.get_session(20251224);
         assert_eq!(session.phases().len(), 4);
     }
@@ -1250,7 +1246,7 @@ mod tests {
     fn test_krx_calendar_remove_holiday() {
         let mut calendar = KrxCalendar::new();
         calendar.add_holiday(20250101);
-        
+
         assert!(calendar.remove_holiday(20250101));
         assert!(!calendar.is_holiday(20250101));
         assert!(!calendar.remove_holiday(20250101));
@@ -1260,7 +1256,7 @@ mod tests {
     fn test_krx_calendar_remove_half_day() {
         let mut calendar = KrxCalendar::new();
         calendar.add_half_day(20251224, TradingSession::half_day());
-        
+
         let removed = calendar.remove_half_day(20251224);
         assert!(removed.is_some());
         assert!(!calendar.is_half_day(20251224));
@@ -1273,12 +1269,12 @@ mod tests {
         calendar.add_holiday(20250101);
         calendar.add_holiday(20250301);
         calendar.add_half_day(20251224, TradingSession::half_day());
-        
+
         assert_eq!(calendar.holiday_count(), 2);
         assert_eq!(calendar.half_day_count(), 1);
-        
+
         calendar.clear();
-        
+
         assert!(calendar.holidays.is_empty());
         assert!(calendar.half_days.is_empty());
     }
@@ -1288,7 +1284,7 @@ mod tests {
         let mut calendar = KrxCalendar::new();
         calendar.add_holiday(20250101);
         calendar.add_half_day(20251224, TradingSession::half_day());
-        
+
         let cloned = calendar.clone();
         assert!(cloned.is_holiday(20250101));
         assert!(cloned.is_half_day(20251224));
@@ -1307,7 +1303,7 @@ mod tests {
         let mut calendar = KrxCalendar::new();
         calendar.add_half_day(20251224, TradingSession::half_day());
         calendar.add_half_day(20251224, TradingSession::default());
-        
+
         let session = calendar.get_session(20251224);
         assert_eq!(session.phases().len(), 5);
         assert_eq!(calendar.half_day_count(), 1);
@@ -1404,7 +1400,10 @@ mod tests {
     #[test]
     fn test_trading_phase_display() {
         assert_eq!(format!("{}", TradingPhase::Continuous), "정규장");
-        assert_eq!(format!("{}", TradingPhase::OpeningAuction), "장개시동시호가");
+        assert_eq!(
+            format!("{}", TradingPhase::OpeningAuction),
+            "장개시동시호가"
+        );
     }
 
     #[test]
@@ -1424,9 +1423,7 @@ mod tests {
 
     #[test]
     fn test_trading_session_custom() {
-        let session = TradingSession::new(vec![
-            (TradingPhase::Continuous, 540, 900),
-        ]);
+        let session = TradingSession::new(vec![(TradingPhase::Continuous, 540, 900)]);
 
         assert_eq!(session.phases().len(), 1);
         assert_eq!(session.phases()[0], (TradingPhase::Continuous, 540, 900));
@@ -1493,7 +1490,7 @@ mod tests {
         // Verify times
         assert_eq!(phases[0], (TradingPhase::PreMarket, 480, 510));
         assert_eq!(phases[1], (TradingPhase::OpeningAuction, 510, 540));
-        assert_eq!(phases[2], (TradingPhase::Continuous, 540, 770));     // Ends at 12:50
+        assert_eq!(phases[2], (TradingPhase::Continuous, 540, 770)); // Ends at 12:50
         assert_eq!(phases[3], (TradingPhase::ClosingAuction, 770, 780)); // 12:50-13:00
 
         // Total trading minutes should be less than full day
@@ -1518,12 +1515,21 @@ mod tests {
 
         assert_eq!(TradingPhase::PreMarket.start_minute(), to_minutes(8, 0));
         assert_eq!(TradingPhase::PreMarket.end_minute(), to_minutes(8, 30));
-        assert_eq!(TradingPhase::OpeningAuction.start_minute(), to_minutes(8, 30));
+        assert_eq!(
+            TradingPhase::OpeningAuction.start_minute(),
+            to_minutes(8, 30)
+        );
         assert_eq!(TradingPhase::OpeningAuction.end_minute(), to_minutes(9, 0));
         assert_eq!(TradingPhase::Continuous.start_minute(), to_minutes(9, 0));
         assert_eq!(TradingPhase::Continuous.end_minute(), to_minutes(15, 20));
-        assert_eq!(TradingPhase::ClosingAuction.start_minute(), to_minutes(15, 20));
-        assert_eq!(TradingPhase::ClosingAuction.end_minute(), to_minutes(15, 30));
+        assert_eq!(
+            TradingPhase::ClosingAuction.start_minute(),
+            to_minutes(15, 20)
+        );
+        assert_eq!(
+            TradingPhase::ClosingAuction.end_minute(),
+            to_minutes(15, 30)
+        );
         assert_eq!(TradingPhase::AfterHours.start_minute(), to_minutes(15, 40));
         assert_eq!(TradingPhase::AfterHours.end_minute(), to_minutes(16, 0));
     }
@@ -1662,7 +1668,8 @@ mod tests {
             assert_eq!(
                 get_trading_phase(minute),
                 session.phase_at(minute),
-                "Mismatch at minute {}", minute
+                "Mismatch at minute {}",
+                minute
             );
         }
     }
@@ -1778,7 +1785,7 @@ mod tests {
         let calendar = KrxCalendar::load_2025();
         assert!(calendar.is_half_day(20250127));
         assert!(calendar.is_trading_day(20250127));
-        
+
         let session = calendar.get_session(20250127);
         assert_eq!(session.phases().len(), 4);
     }
@@ -1881,9 +1888,13 @@ mod tests {
             20251009, // 한글날
             20251225, // 성탄절
         ];
-        
+
         for holiday in expected_holidays {
-            assert!(calendar.is_holiday(holiday), "Expected {} to be a holiday", holiday);
+            assert!(
+                calendar.is_holiday(holiday),
+                "Expected {} to be a holiday",
+                holiday
+            );
         }
     }
 
@@ -1948,7 +1959,7 @@ mod tests {
         let order = OrderType::Limit;
         let cloned = order;
         let copied = order;
-        
+
         assert_eq!(order, cloned);
         assert_eq!(order, copied);
         assert_ne!(OrderType::Limit, OrderType::Market);
@@ -1966,57 +1977,129 @@ mod tests {
 
     #[test]
     fn test_is_order_type_allowed_limit_in_premarket() {
-        assert!(is_order_type_allowed(OrderType::Limit, TradingPhase::PreMarket));
+        assert!(is_order_type_allowed(
+            OrderType::Limit,
+            TradingPhase::PreMarket
+        ));
     }
 
     #[test]
     fn test_is_order_type_allowed_market_in_continuous() {
-        assert!(is_order_type_allowed(OrderType::Market, TradingPhase::Continuous));
+        assert!(is_order_type_allowed(
+            OrderType::Market,
+            TradingPhase::Continuous
+        ));
     }
 
     #[test]
     fn test_is_order_type_allowed_market_in_opening_auction() {
-        assert!(!is_order_type_allowed(OrderType::Market, TradingPhase::OpeningAuction));
+        assert!(!is_order_type_allowed(
+            OrderType::Market,
+            TradingPhase::OpeningAuction
+        ));
     }
 
     #[test]
     fn test_is_order_type_allowed_market_on_close_in_closing_auction() {
-        assert!(is_order_type_allowed(OrderType::MarketOnClose, TradingPhase::ClosingAuction));
+        assert!(is_order_type_allowed(
+            OrderType::MarketOnClose,
+            TradingPhase::ClosingAuction
+        ));
     }
 
     #[test]
     fn test_is_order_type_allowed_limit_all_phases() {
-        assert!(is_order_type_allowed(OrderType::Limit, TradingPhase::PreMarket));
-        assert!(is_order_type_allowed(OrderType::Limit, TradingPhase::OpeningAuction));
-        assert!(is_order_type_allowed(OrderType::Limit, TradingPhase::Continuous));
-        assert!(is_order_type_allowed(OrderType::Limit, TradingPhase::ClosingAuction));
-        assert!(is_order_type_allowed(OrderType::Limit, TradingPhase::AfterHours));
+        assert!(is_order_type_allowed(
+            OrderType::Limit,
+            TradingPhase::PreMarket
+        ));
+        assert!(is_order_type_allowed(
+            OrderType::Limit,
+            TradingPhase::OpeningAuction
+        ));
+        assert!(is_order_type_allowed(
+            OrderType::Limit,
+            TradingPhase::Continuous
+        ));
+        assert!(is_order_type_allowed(
+            OrderType::Limit,
+            TradingPhase::ClosingAuction
+        ));
+        assert!(is_order_type_allowed(
+            OrderType::Limit,
+            TradingPhase::AfterHours
+        ));
     }
 
     #[test]
     fn test_is_order_type_allowed_market_only_continuous() {
-        assert!(!is_order_type_allowed(OrderType::Market, TradingPhase::PreMarket));
-        assert!(!is_order_type_allowed(OrderType::Market, TradingPhase::OpeningAuction));
-        assert!(is_order_type_allowed(OrderType::Market, TradingPhase::Continuous));
-        assert!(!is_order_type_allowed(OrderType::Market, TradingPhase::ClosingAuction));
-        assert!(!is_order_type_allowed(OrderType::Market, TradingPhase::AfterHours));
+        assert!(!is_order_type_allowed(
+            OrderType::Market,
+            TradingPhase::PreMarket
+        ));
+        assert!(!is_order_type_allowed(
+            OrderType::Market,
+            TradingPhase::OpeningAuction
+        ));
+        assert!(is_order_type_allowed(
+            OrderType::Market,
+            TradingPhase::Continuous
+        ));
+        assert!(!is_order_type_allowed(
+            OrderType::Market,
+            TradingPhase::ClosingAuction
+        ));
+        assert!(!is_order_type_allowed(
+            OrderType::Market,
+            TradingPhase::AfterHours
+        ));
     }
 
     #[test]
     fn test_is_order_type_allowed_market_on_open_only_opening_auction() {
-        assert!(!is_order_type_allowed(OrderType::MarketOnOpen, TradingPhase::PreMarket));
-        assert!(is_order_type_allowed(OrderType::MarketOnOpen, TradingPhase::OpeningAuction));
-        assert!(!is_order_type_allowed(OrderType::MarketOnOpen, TradingPhase::Continuous));
-        assert!(!is_order_type_allowed(OrderType::MarketOnOpen, TradingPhase::ClosingAuction));
-        assert!(!is_order_type_allowed(OrderType::MarketOnOpen, TradingPhase::AfterHours));
+        assert!(!is_order_type_allowed(
+            OrderType::MarketOnOpen,
+            TradingPhase::PreMarket
+        ));
+        assert!(is_order_type_allowed(
+            OrderType::MarketOnOpen,
+            TradingPhase::OpeningAuction
+        ));
+        assert!(!is_order_type_allowed(
+            OrderType::MarketOnOpen,
+            TradingPhase::Continuous
+        ));
+        assert!(!is_order_type_allowed(
+            OrderType::MarketOnOpen,
+            TradingPhase::ClosingAuction
+        ));
+        assert!(!is_order_type_allowed(
+            OrderType::MarketOnOpen,
+            TradingPhase::AfterHours
+        ));
     }
 
     #[test]
     fn test_is_order_type_allowed_market_on_close_only_closing_auction() {
-        assert!(!is_order_type_allowed(OrderType::MarketOnClose, TradingPhase::PreMarket));
-        assert!(!is_order_type_allowed(OrderType::MarketOnClose, TradingPhase::OpeningAuction));
-        assert!(!is_order_type_allowed(OrderType::MarketOnClose, TradingPhase::Continuous));
-        assert!(is_order_type_allowed(OrderType::MarketOnClose, TradingPhase::ClosingAuction));
-        assert!(!is_order_type_allowed(OrderType::MarketOnClose, TradingPhase::AfterHours));
+        assert!(!is_order_type_allowed(
+            OrderType::MarketOnClose,
+            TradingPhase::PreMarket
+        ));
+        assert!(!is_order_type_allowed(
+            OrderType::MarketOnClose,
+            TradingPhase::OpeningAuction
+        ));
+        assert!(!is_order_type_allowed(
+            OrderType::MarketOnClose,
+            TradingPhase::Continuous
+        ));
+        assert!(is_order_type_allowed(
+            OrderType::MarketOnClose,
+            TradingPhase::ClosingAuction
+        ));
+        assert!(!is_order_type_allowed(
+            OrderType::MarketOnClose,
+            TradingPhase::AfterHours
+        ));
     }
 }

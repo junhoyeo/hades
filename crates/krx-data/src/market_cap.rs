@@ -554,9 +554,7 @@ mod tests {
             Field::new("close", DataType::Int64, false),
         ]));
 
-        let symbol_arr: ArrayRef = Arc::new(StringArray::from(
-            symbols.iter().copied().collect::<Vec<_>>(),
-        ));
+        let symbol_arr: ArrayRef = Arc::new(StringArray::from(symbols.to_vec()));
         let market_cap_arr: ArrayRef = Arc::new(Int64Array::from(market_caps.to_vec()));
         let shares_arr: ArrayRef = Arc::new(Int64Array::from(shares.to_vec()));
         let close_arr: ArrayRef = Arc::new(Int64Array::from(closes.to_vec()));

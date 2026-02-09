@@ -10,6 +10,8 @@
 //! cargo run -p krx-viz --example full_report
 //! ```
 
+#![allow(clippy::field_reassign_with_default, clippy::ptr_arg)]
+
 use krx_backtest_core::{BacktestMetrics, CrossSectionalResult};
 use krx_viz::report::{BacktestReport, ReportCharts, ReportConfig};
 use std::path::PathBuf;
@@ -30,7 +32,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     generate_full_report(&metrics, &cs_result, &output_dir)?;
 
     println!("\n=== Report Generation Complete ===");
-    println!("Check the '{}' directory for generated charts.", output_dir.display());
+    println!(
+        "Check the '{}' directory for generated charts.",
+        output_dir.display()
+    );
 
     Ok(())
 }
@@ -52,7 +57,7 @@ fn create_sample_metrics() -> BacktestMetrics {
 
 fn create_sample_cross_sectional_result() -> CrossSectionalResult {
     let daily_returns: Vec<f64> = generate_realistic_returns(252);
-    
+
     let mut result = CrossSectionalResult::default();
     result.daily_returns = daily_returns;
     result.total_return = 0.35;
@@ -63,7 +68,7 @@ fn create_sample_cross_sectional_result() -> CrossSectionalResult {
     result.win_rate = 0.58;
     result.profit_factor = 1.85;
     result.num_trades = 120;
-    
+
     result
 }
 
@@ -71,14 +76,15 @@ fn generate_realistic_returns(days: usize) -> Vec<f64> {
     let mut returns = Vec::with_capacity(days);
     let base_return = 0.0004;
     let volatility = 0.015;
-    
+
     for i in 0..days {
         let cycle = ((i as f64) * 0.05).sin() * 0.002;
         let trend = if i < days / 2 { 0.0002 } else { -0.0001 };
-        let daily_return = base_return + cycle + trend + (((i * 17 + 31) % 100) as f64 / 100.0 - 0.5) * volatility;
+        let daily_return =
+            base_return + cycle + trend + (((i * 17 + 31) % 100) as f64 / 100.0 - 0.5) * volatility;
         returns.push(daily_return);
     }
-    
+
     returns
 }
 

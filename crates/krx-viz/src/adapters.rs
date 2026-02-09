@@ -233,9 +233,7 @@ impl MonthlyReturns {
         if !(1..=12).contains(&month) {
             return None;
         }
-        *self.returns
-            .get(year_idx)?
-            .get((month - 1) as usize)?
+        *self.returns.get(year_idx)?.get((month - 1) as usize)?
     }
 
     /// Calculates yearly totals (compounded)
@@ -564,6 +562,7 @@ pub fn validate_date_order(dates: &[i32]) -> VizResult<()> {
 // ============================================================================
 
 #[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
 

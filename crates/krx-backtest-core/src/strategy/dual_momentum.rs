@@ -354,6 +354,7 @@ pub fn filter_by_dual_momentum_with_returns(
 }
 
 #[cfg(test)]
+#[allow(clippy::useless_vec)]
 mod tests {
     use super::*;
 

@@ -581,6 +581,7 @@ impl std::fmt::Display for ReferencePriceSource {
 }
 
 #[cfg(test)]
+#[allow(clippy::clone_on_copy)]
 mod tests {
     use super::*;
 
@@ -730,7 +731,10 @@ mod tests {
         let copied = source;
         assert_eq!(source, copied);
 
-        assert_eq!(format!("{:?}", ReferencePriceSource::PrevClose), "PrevClose");
+        assert_eq!(
+            format!("{:?}", ReferencePriceSource::PrevClose),
+            "PrevClose"
+        );
         assert_eq!(format!("{:?}", ReferencePriceSource::IPOPrice), "IPOPrice");
         assert_eq!(
             format!("{:?}", ReferencePriceSource::ReopenAfterHalt),
@@ -834,10 +838,7 @@ mod tests {
 
     #[test]
     fn test_reference_price_source_korean_name() {
-        assert_eq!(
-            ReferencePriceSource::PrevClose.korean_name(),
-            "전일 종가"
-        );
+        assert_eq!(ReferencePriceSource::PrevClose.korean_name(), "전일 종가");
         assert_eq!(
             ReferencePriceSource::AdjustedForCA {
                 adjustment_factor: 0.5

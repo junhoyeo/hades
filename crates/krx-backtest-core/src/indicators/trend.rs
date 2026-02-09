@@ -275,6 +275,7 @@ pub fn ema_with_config(prices: &[f64], config: &EmaConfig) -> Vec<f64> {
 }
 
 #[cfg(test)]
+#[allow(clippy::needless_range_loop)]
 mod tests {
     use super::*;
 
@@ -598,8 +599,8 @@ mod tests {
     #[test]
     fn test_practical_stock_prices() {
         let prices = vec![
-            52000.0, 52500.0, 51800.0, 53000.0, 52700.0,
-            53200.0, 54000.0, 53500.0, 54200.0, 55000.0,
+            52000.0, 52500.0, 51800.0, 53000.0, 52700.0, 53200.0, 54000.0, 53500.0, 54200.0,
+            55000.0,
         ];
 
         let sma_5 = sma(&prices, 5);
