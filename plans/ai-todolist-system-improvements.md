@@ -227,7 +227,7 @@ Final integration and cleanup.
   - Charts: 드로다운, 월별수익률, 분포도
   - **Parallelizable**: YES
 
-- [ ] **TASK-POL-004**: Run full build and test suite
+- [x] **TASK-POL-004**: Run full build and test suite
   - Commands: `cargo test --workspace`, `npm run build`
   - Fix any warnings or errors
   - **Parallelizable**: NO (final verification)
