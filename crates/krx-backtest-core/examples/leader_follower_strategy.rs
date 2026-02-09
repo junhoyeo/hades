@@ -357,11 +357,10 @@ where
     for pair in pairs {
         for stock in [&pair.leader, &pair.follower] {
             let sym = Symbol::new(&stock.symbol);
-            if provider.load_symbol(&sym).await.is_ok() {
-                if let Ok(bars) = provider.get_ohlcv(&sym, pair.start_date, pair.end_date).await {
+            if provider.load_symbol(&sym).await.is_ok()
+                && let Ok(bars) = provider.get_ohlcv(&sym, pair.start_date, pair.end_date).await {
                     data_cache.insert(stock.symbol.clone(), bars);
                 }
-            }
         }
     }
     
@@ -420,11 +419,10 @@ async fn run_split_strategy(
     for pair in pairs {
         for stock in [&pair.leader, &pair.follower] {
             let sym = Symbol::new(&stock.symbol);
-            if provider.load_symbol(&sym).await.is_ok() {
-                if let Ok(bars) = provider.get_ohlcv(&sym, pair.start_date, pair.end_date).await {
+            if provider.load_symbol(&sym).await.is_ok()
+                && let Ok(bars) = provider.get_ohlcv(&sym, pair.start_date, pair.end_date).await {
                     data_cache.insert(stock.symbol.clone(), bars);
                 }
-            }
         }
     }
     

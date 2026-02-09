@@ -723,7 +723,7 @@ mod tests {
     #[test]
     fn test_tick_tier_clone() {
         let tier = TickTier::new(1000, 5);
-        let cloned = tier.clone();
+        let cloned = tier;
         assert_eq!(tier, cloned);
     }
 
@@ -802,7 +802,7 @@ mod tests {
     #[test]
     fn test_price_rounding_clone_copy() {
         let rounding = PriceRounding::Down;
-        let cloned = rounding.clone();
+        let cloned = rounding;
         let copied = rounding;
         assert_eq!(rounding, cloned);
         assert_eq!(rounding, copied);

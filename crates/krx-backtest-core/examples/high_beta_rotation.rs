@@ -241,11 +241,10 @@ async fn run_strategy(
 
     for period in periods {
         let symbol = Symbol::new(&period.symbol);
-        if provider.load_symbol(&symbol).await.is_ok() {
-            if let Ok(bars) = provider.get_ohlcv(&symbol, period.start_date, period.end_date).await {
+        if provider.load_symbol(&symbol).await.is_ok()
+            && let Ok(bars) = provider.get_ohlcv(&symbol, period.start_date, period.end_date).await {
                 symbol_data.insert(period.symbol.clone(), bars);
             }
-        }
     }
 
     println!("\n{}", "=".repeat(90));

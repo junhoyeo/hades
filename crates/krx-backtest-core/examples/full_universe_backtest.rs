@@ -40,15 +40,14 @@ struct SyncMetadata {
 
 fn load_stock_names(data_dir: &PathBuf) -> HashMap<String, String> {
     let metadata_path = data_dir.join("_sync_metadata.json");
-    if let Ok(content) = fs::read_to_string(&metadata_path) {
-        if let Ok(metadata) = serde_json::from_str::<SyncMetadata>(&content) {
+    if let Ok(content) = fs::read_to_string(&metadata_path)
+        && let Ok(metadata) = serde_json::from_str::<SyncMetadata>(&content) {
             return metadata
                 .symbols
                 .into_iter()
                 .map(|(k, v)| (k, v.name))
                 .collect();
         }
-    }
     HashMap::new()
 }
 
@@ -209,12 +208,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     for symbol_str in &universe {
         let symbol = Symbol::new(symbol_str);
         if provider.load_symbol(&symbol).await.is_ok() {
-            if let Ok(bars) = provider.get_ohlcv(&symbol, 20250701, 20251231).await {
-                if !bars.is_empty() {
+            if let Ok(bars) = provider.get_ohlcv(&symbol, 20250701, 20251231).await
+                && !bars.is_empty() {
                     all_data.insert(symbol_str.clone(), bars);
                     loaded_count += 1;
                 }
-            }
         } else {
             failed_count += 1;
         }

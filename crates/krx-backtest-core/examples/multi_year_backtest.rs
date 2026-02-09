@@ -624,13 +624,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     for symbol_str in &universe {
         let symbol = Symbol::new(symbol_str);
-        if provider.load_symbol(&symbol).await.is_ok() {
-            if let Ok(bars) = provider.get_ohlcv(&symbol, 20210901, 20241231).await {
-                if bars.len() >= 100 {
+        if provider.load_symbol(&symbol).await.is_ok()
+            && let Ok(bars) = provider.get_ohlcv(&symbol, 20210901, 20241231).await
+                && bars.len() >= 100 {
                     all_data.insert(symbol_str.clone(), bars);
                 }
-            }
-        }
     }
 
     println!("  Loaded {} symbols with sufficient data", all_data.len());

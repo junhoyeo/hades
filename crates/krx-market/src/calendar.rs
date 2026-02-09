@@ -1340,7 +1340,7 @@ mod tests {
     fn test_trading_phase_derive_traits() {
         // Test Clone
         let phase = TradingPhase::Continuous;
-        let cloned = phase.clone();
+        let cloned = phase;
         assert_eq!(phase, cloned);
 
         // Test Copy
@@ -1946,7 +1946,7 @@ mod tests {
     #[test]
     fn test_order_type_clone_copy_eq() {
         let order = OrderType::Limit;
-        let cloned = order.clone();
+        let cloned = order;
         let copied = order;
         
         assert_eq!(order, cloned);

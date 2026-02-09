@@ -644,7 +644,7 @@ mod tests {
         let limits = PriceLimits::new(70_000, 130_000);
 
         // Test Clone
-        let cloned = limits.clone();
+        let cloned = limits;
         assert_eq!(limits, cloned);
 
         // Test Copy (implicit by value assignment)
@@ -724,7 +724,7 @@ mod tests {
     #[test]
     fn test_reference_price_source_derive_traits() {
         let source = ReferencePriceSource::PrevClose;
-        let cloned = source.clone();
+        let cloned = source;
         assert_eq!(source, cloned);
 
         let copied = source;
@@ -963,7 +963,7 @@ mod tests {
             lower: 70_000,
         };
 
-        let cloned = err.clone();
+        let cloned = err;
         assert_eq!(err, cloned);
 
         let copied = err;

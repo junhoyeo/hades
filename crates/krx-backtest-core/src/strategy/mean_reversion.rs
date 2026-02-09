@@ -530,7 +530,7 @@ mod tests {
         let mut bars = Vec::new();
         for i in 0..25 {
             let close = 100 + (i % 10) as i64; // Varying prices
-            bars.push(OHLCV::new(20250101 + i as i32, 100, 110, 90, close, 1000));
+            bars.push(OHLCV::new(20250101 + i, 100, 110, 90, close, 1000));
         }
 
         let score = score_mean_reversion_default(&bars);

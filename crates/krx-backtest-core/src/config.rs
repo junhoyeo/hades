@@ -1059,7 +1059,7 @@ mod tests {
     #[test]
     fn test_backtest_fidelity_derive_traits() {
         let fidelity = BacktestFidelity::DailyBars;
-        let cloned = fidelity.clone();
+        let cloned = fidelity;
         assert_eq!(fidelity, cloned);
 
         let copied = fidelity;

@@ -1260,7 +1260,7 @@ mod tests {
     fn test_instrument_category_derive_traits() {
         // Test Clone
         let category = InstrumentCategory::Kospi200;
-        let cloned = category.clone();
+        let cloned = category;
         assert_eq!(category, cloned);
 
         // Test Copy
@@ -1698,7 +1698,7 @@ mod tests {
             threshold_pct: 0.03,
             actual_pct: 0.035,
         };
-        let trigger2 = trigger1.clone();
+        let trigger2 = trigger1;
 
         assert_eq!(trigger1, trigger2);
 

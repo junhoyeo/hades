@@ -555,7 +555,7 @@ mod tests {
         ]));
 
         let symbol_arr: ArrayRef = Arc::new(StringArray::from(
-            symbols.iter().map(|s| *s).collect::<Vec<_>>(),
+            symbols.iter().copied().collect::<Vec<_>>(),
         ));
         let market_cap_arr: ArrayRef = Arc::new(Int64Array::from(market_caps.to_vec()));
         let shares_arr: ArrayRef = Arc::new(Int64Array::from(shares.to_vec()));

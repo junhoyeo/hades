@@ -773,7 +773,7 @@ mod tests {
             let value = rsi_values[i];
             assert!(!value.is_nan(), "RSI at index {} should not be NaN", i);
             assert!(
-                value >= 0.0 && value <= 100.0,
+                (0.0..=100.0).contains(&value),
                 "RSI at index {} should be in [0, 100], got {}",
                 i,
                 value
@@ -1021,7 +1021,7 @@ mod tests {
 
         let first_rsi = rsi_values[14];
         assert!(!first_rsi.is_nan());
-        assert!(first_rsi >= 0.0 && first_rsi <= 100.0);
+        assert!((0.0..=100.0).contains(&first_rsi));
 
         assert!(
             first_rsi > 50.0,
@@ -1383,7 +1383,7 @@ mod tests {
         for (i, &k) in result.k_line.iter().enumerate() {
             if !k.is_nan() {
                 assert!(
-                    k >= 0.0 && k <= 100.0,
+                    (0.0..=100.0).contains(&k),
                     "%K at {} should be in [0, 100], got {}",
                     i,
                     k
@@ -1394,7 +1394,7 @@ mod tests {
         for (i, &d) in result.d_line.iter().enumerate() {
             if !d.is_nan() {
                 assert!(
-                    d >= 0.0 && d <= 100.0,
+                    (0.0..=100.0).contains(&d),
                     "%D at {} should be in [0, 100], got {}",
                     i,
                     d
@@ -1588,7 +1588,7 @@ mod tests {
         assert!(!result.d_line[first_valid_d].is_nan());
 
         for &k in result.k_line.iter().filter(|v| !v.is_nan()) {
-            assert!(k >= 0.0 && k <= 100.0);
+            assert!((0.0..=100.0).contains(&k));
         }
     }
 
@@ -1622,7 +1622,7 @@ mod tests {
         assert!(valid_d_count > 0, "Should have valid %D values");
 
         for &k in result.k_line.iter().filter(|v| !v.is_nan()) {
-            assert!(k >= 0.0 && k <= 100.0);
+            assert!((0.0..=100.0).contains(&k));
         }
     }
 

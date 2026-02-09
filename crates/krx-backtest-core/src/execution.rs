@@ -1457,7 +1457,7 @@ mod tests {
             until_ts: 1000,
             trigger_price: 70000,
         };
-        let cloned = halt.clone();
+        let cloned = halt;
         assert_eq!(halt, cloned);
     }
 

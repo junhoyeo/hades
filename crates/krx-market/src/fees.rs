@@ -427,7 +427,7 @@ mod tests {
     #[test]
     fn test_side_derive_traits() {
         let buy = Side::Buy;
-        let buy_clone = buy.clone();
+        let buy_clone = buy;
         assert_eq!(buy, buy_clone);
 
         let sell = Side::Sell;

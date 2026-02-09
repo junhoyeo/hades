@@ -283,7 +283,7 @@ mod tests {
         );
 
         // In a top-K selection sorting by score descending, Stock A would be selected first
-        let mut rankings = vec![("A", score_a), ("B", score_b)];
+        let mut rankings = [("A", score_a), ("B", score_b)];
         rankings.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
         assert_eq!(rankings[0].0, "A");
     }

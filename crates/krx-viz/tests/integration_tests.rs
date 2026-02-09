@@ -1173,7 +1173,7 @@ fn test_rolling_sharpe_with_benchmark() {
     let strategy = sample_rolling_sharpe(30);
     let benchmark: Vec<RollingPoint> = (0..30)
         .map(|i| {
-            let date = 20250102 + i as i32;
+            let date = 20250102 + i;
             let value = 0.8 + 0.2 * ((i as f64 * 0.1).cos());
             RollingPoint::new(date, value)
         })

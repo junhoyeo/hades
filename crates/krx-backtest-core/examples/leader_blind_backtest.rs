@@ -567,11 +567,10 @@ fn select_by_momentum(
         let hist = get_historical_data(all_data, symbol, selection_date);
         assert_no_look_ahead(&hist, selection_date, "Momentum selection");
         
-        if let Some(ret) = calculate_return(&hist, LOOKBACK_DAYS) {
-            if best.is_none() || ret > best.as_ref().unwrap().1 {
+        if let Some(ret) = calculate_return(&hist, LOOKBACK_DAYS)
+            && (best.is_none() || ret > best.as_ref().unwrap().1) {
                 best = Some((symbol.clone(), ret));
             }
-        }
     }
     
     best.map(|(s, r)| (s, format!("Mom {:.1}%", r * 100.0)))
@@ -588,11 +587,10 @@ fn select_by_volume(
         let hist = get_historical_data(all_data, symbol, selection_date);
         assert_no_look_ahead(&hist, selection_date, "Volume selection");
         
-        if let Some(ratio) = calculate_volume_ratio(&hist, LOOKBACK_DAYS) {
-            if best.is_none() || ratio > best.as_ref().unwrap().1 {
+        if let Some(ratio) = calculate_volume_ratio(&hist, LOOKBACK_DAYS)
+            && (best.is_none() || ratio > best.as_ref().unwrap().1) {
                 best = Some((symbol.clone(), ratio));
             }
-        }
     }
     
     best.map(|(s, r)| (s, format!("Vol {:.2}x", r)))
@@ -635,11 +633,10 @@ fn select_by_mean_reversion(
         let hist = get_historical_data(all_data, symbol, selection_date);
         assert_no_look_ahead(&hist, selection_date, "MeanRev selection");
         
-        if let Some(oversold) = calculate_oversold_ratio(&hist, LOOKBACK_DAYS) {
-            if best.is_none() || oversold < best.as_ref().unwrap().1 {
+        if let Some(oversold) = calculate_oversold_ratio(&hist, LOOKBACK_DAYS)
+            && (best.is_none() || oversold < best.as_ref().unwrap().1) {
                 best = Some((symbol.clone(), oversold));
             }
-        }
     }
     
     best.map(|(s, o)| (s, format!("MR {:.1}%", o * 100.0)))
@@ -1145,21 +1142,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     
     for symbol in &universe {
         let sym = Symbol::new(symbol);
-        if provider.load_symbol(&sym).await.is_ok() {
-            if let Ok(bars) = provider.get_ohlcv(&sym, 20250701, 20251231).await {
+        if provider.load_symbol(&sym).await.is_ok()
+            && let Ok(bars) = provider.get_ohlcv(&sym, 20250701, 20251231).await {
                 println!("  {} loaded: {} bars", symbol, bars.len());
                 all_data.insert(symbol.clone(), bars);
             }
-        }
     }
     
     let bench_sym = Symbol::new(&benchmark);
-    if provider.load_symbol(&bench_sym).await.is_ok() {
-        if let Ok(bars) = provider.get_ohlcv(&bench_sym, 20250701, 20251231).await {
+    if provider.load_symbol(&bench_sym).await.is_ok()
+        && let Ok(bars) = provider.get_ohlcv(&bench_sym, 20250701, 20251231).await {
             println!("  {} (benchmark) loaded: {} bars", benchmark, bars.len());
             all_data.insert(benchmark.clone(), bars);
         }
-    }
     
     println!("\n  Total: {} symbols loaded", all_data.len());
     

@@ -123,7 +123,7 @@ mod tests {
     fn test_korea_market_derive_traits() {
         // Test Clone
         let market = KoreaMarket::Kospi;
-        let cloned = market.clone();
+        let cloned = market;
         assert_eq!(market, cloned);
 
         // Test Copy (implicit by value assignment)
