@@ -43,8 +43,8 @@ Sync OHLCV data from KRX. Wraps the Python sync script.
 
 ```bash
 hades sync              # Incremental sync
-hades sync --init       # Full initialization
-hades sync --years 3    # Initialize with 3 years of data
+hades sync --init 1     # Initialize with 1 year of data
+hades sync --init 3     # Initialize with 3 years of data
 ```
 
 ### `hades list`
@@ -60,14 +60,15 @@ hades list --format table
 **Output (JSON):**
 ```json
 {
-  "symbols": ["000020", "000040", "000050", "000060", "000070"],
-  "count": 5
+  "market": "all",
+  "count": 5,
+  "symbols": ["000020", "000040", "000050", "000060", "000070"]
 }
 ```
 
 ### `hades ticker <symbol>`
 
-Get ticker information for a symbol.
+Get ticker information and data availability for a symbol.
 
 ```bash
 hades ticker 005930
@@ -78,9 +79,12 @@ hades ticker 005930 --format table
 ```json
 {
   "symbol": "005930",
-  "name": "삼성전자",
   "market": "KOSPI",
-  "sector": "전기전자"
+  "data_available": true,
+  "first_date": "2024-01-02",
+  "last_date": "2025-01-31",
+  "total_bars": 260,
+  "last_close": 53400
 }
 ```
 
@@ -99,17 +103,17 @@ hades ohlcv 005930 --format csv
 ```json
 {
   "symbol": "005930",
-  "data": [
+  "bars": [
     {
       "date": "2024-01-02",
       "open": 74200,
       "high": 74500,
       "low": 73800,
       "close": 74300,
-      "volume": 12345678
+      "volume": 12345678,
+      "amount": 912345678000
     }
-  ],
-  "count": 1
+  ]
 }
 ```
 
@@ -142,11 +146,11 @@ hades backtest --market kospi --strategy momentum --top-k 10 \
 | Option | Values | Default | Description |
 |--------|--------|---------|-------------|
 | `--market` | kospi, kosdaq, all | all | Market to trade |
-| `--strategy` | momentum | momentum | Selection strategy |
+| `--strategy` | momentum, volume_breakout, mean_reversion, low_volatility, random | momentum | Selection strategy |
 | `--top-k` | 1-100 | 10 | Number of stocks to hold |
 | `--rotation` | weekly, monthly | monthly | Rebalancing frequency |
 | `--filter` | conservative, moderate, aggressive | moderate | Universe filter |
-| `--entry` | day1, gap-down, day2, day3, day4, day5 | day1 | Entry timing |
+| `--entry` | day1, gapdown | day1 | Entry timing |
 | `--from` | YYYY-MM-DD | 1 year ago | Start date |
 | `--to` | YYYY-MM-DD | today | End date |
 
@@ -158,19 +162,17 @@ hades backtest --market kospi --strategy momentum --top-k 10 \
     "strategy": "momentum",
     "top_k": 10,
     "rotation": "monthly",
-    "filter": "moderate",
+    "filter_preset": "moderate",
     "entry": "day1",
     "start_date": "2024-01-01",
     "end_date": "2024-12-31"
   },
   "results": {
-    "total_return": 0.2534,
-    "annual_return": 0.2534,
-    "sharpe_ratio": 1.42,
-    "sortino_ratio": 2.15,
-    "max_drawdown": -0.0823,
-    "win_rate": 0.58,
-    "total_trades": 120
+    "total_return_pct": 25.34,
+    "final_value": 125340000,
+    "initial_capital": 100000000,
+    "num_trades": 120,
+    "avg_stocks_passed": 45.5
   }
 }
 ```
@@ -189,20 +191,13 @@ hades foreign-flow 005930 --format table
 ```json
 {
   "symbol": "005930",
-  "data": [
-    {
-      "date": "2024-12-20",
-      "net_buying": 1234567,
-      "buy_volume": 5000000,
-      "sell_volume": 3765433,
-      "holding_ratio": 55.23
-    }
-  ],
-  "count": 30,
-  "summary": {
-    "total_net_buying": 45678901,
-    "avg_daily_net": 1522630,
-    "latest_holding_ratio": 55.23
+  "period_days": 30,
+  "metrics": {
+    "total_net_buy_volume": 45678901,
+    "total_net_buy_value": 2500000000000,
+    "avg_daily_net_buy_volume": 1522630.0,
+    "avg_daily_net_buy_value": 83333333333.3,
+    "consecutive_buy_days": 5
   }
 }
 ```

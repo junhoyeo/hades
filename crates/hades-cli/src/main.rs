@@ -10,6 +10,7 @@ use std::process::Command;
 use anyhow::{Context, Result};
 use chrono::{Datelike, NaiveDate};
 use clap::{Parser, Subcommand, ValueEnum};
+use comfy_table::{Table, presets::UTF8_FULL};
 use serde::Serialize;
 
 use krx_backtest_core::strategy::{
@@ -106,6 +107,14 @@ enum Commands {
         /// Entry method: day1 or gapdown
         #[arg(long, default_value = "day1")]
         entry: String,
+
+        /// Start date (YYYY-MM-DD), defaults to 1 year ago
+        #[arg(long)]
+        from: Option<String>,
+
+        /// End date (YYYY-MM-DD), defaults to today
+        #[arg(long)]
+        to: Option<String>,
     },
 
     /// Get foreign investor flow data for a symbol
@@ -172,6 +181,8 @@ struct BacktestConfigOutput {
     rotation: String,
     filter_preset: String,
     entry: String,
+    start_date: String,
+    end_date: String,
 }
 
 #[derive(Serialize)]
@@ -216,6 +227,18 @@ struct SyncOutput {
 struct ErrorOutput {
     error: String,
     code: String,
+    details: Option<String>,
+}
+
+/// Error codes for structured error handling
+#[allow(dead_code)]
+mod error_codes {
+    pub const DATA_NOT_FOUND: &str = "DATA_NOT_FOUND";
+    pub const INVALID_ARGUMENT: &str = "INVALID_ARGUMENT";
+    pub const SCRIPT_MISSING: &str = "SCRIPT_MISSING";
+    pub const SCRIPT_FAILED: &str = "SCRIPT_FAILED";
+    pub const IO_ERROR: &str = "IO_ERROR";
+    pub const PARSE_ERROR: &str = "PARSE_ERROR";
 }
 
 #[tokio::main]
@@ -238,7 +261,9 @@ async fn main() {
             rotation,
             filter,
             entry,
-        } => run_backtest(&market, &strategy, top_k, &rotation, &filter, &entry, cli.format).await,
+            from,
+            to,
+        } => run_backtest(&market, &strategy, top_k, &rotation, &filter, &entry, from, to, cli.format).await,
         Commands::ForeignFlow { symbol, days } => {
             run_foreign_flow(&symbol, days, cli.format).await
         }
@@ -248,7 +273,8 @@ async fn main() {
     if let Err(e) = result {
         let err = ErrorOutput {
             error: e.to_string(),
-            code: "ERROR".to_string(),
+            code: error_codes::IO_ERROR.to_string(),
+            details: None,
         };
         eprintln!("{}", serde_json::to_string_pretty(&err).unwrap());
         std::process::exit(1);
@@ -259,16 +285,13 @@ async fn run_sync(init_years: Option<u32>, market: &str) -> Result<()> {
     let script_path = PathBuf::from("scripts/sync_krx_data.py");
 
     if !script_path.exists() {
-        let output = SyncOutput {
-            status: "error".to_string(),
-            message: format!("Sync script not found at {:?}", script_path),
-        };
-        println!("{}", serde_json::to_string_pretty(&output)?);
-        return Ok(());
+        anyhow::bail!("Sync script not found at {:?}. Run from project root.", script_path);
     }
 
     let mut cmd = Command::new("python3");
     cmd.arg(&script_path);
+    cmd.stdout(std::process::Stdio::piped());
+    cmd.stderr(std::process::Stdio::piped());
 
     if let Some(years) = init_years {
         cmd.arg("--init").arg("--years").arg(years.to_string());
@@ -278,25 +301,32 @@ async fn run_sync(init_years: Option<u32>, market: &str) -> Result<()> {
 
     cmd.arg("--market").arg(market.to_uppercase());
 
-    let status = cmd.status().context("Failed to execute sync script")?;
+    let output = cmd.output().context("Failed to execute sync script")?;
 
-    let output = if status.success() {
-        SyncOutput {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    if output.status.success() {
+        let sync_output = SyncOutput {
             status: "success".to_string(),
             message: format!(
                 "Sync completed successfully for market {}",
                 market.to_uppercase()
             ),
+        };
+        println!("{}", serde_json::to_string_pretty(&sync_output)?);
+        if !stderr.is_empty() {
+            eprintln!("{}", stderr);
         }
+        Ok(())
     } else {
-        SyncOutput {
-            status: "error".to_string(),
-            message: format!("Sync failed with exit code: {:?}", status.code()),
-        }
-    };
-
-    println!("{}", serde_json::to_string_pretty(&output)?);
-    Ok(())
+        let exit_code = output.status.code().unwrap_or(-1);
+        anyhow::bail!(
+            "Sync script failed (exit code {}): {}",
+            exit_code,
+            if stderr.is_empty() { stdout.to_string() } else { stderr.to_string() }
+        );
+    }
 }
 
 async fn run_ticker(symbol: &str, format: OutputFormat) -> Result<()> {
@@ -390,7 +420,7 @@ async fn run_ohlcv(
             .collect(),
     };
 
-    output_result(&output, format)?;
+    output_ohlcv(&output, format)?;
     Ok(())
 }
 
@@ -401,12 +431,15 @@ async fn run_backtest(
     rotation: &str,
     filter: &str,
     entry: &str,
+    from: Option<String>,
+    to: Option<String>,
     format: OutputFormat,
 ) -> Result<()> {
     let data_dir = PathBuf::from("data/ohlcv");
     let mut provider = ParquetDataProvider::new(&data_dir);
 
-    let symbols = provider.list_symbols().await?;
+    let symbols = provider.list_symbols().await
+        .context("Failed to list symbols from data/ohlcv")?;
 
     let market_filter = match market.to_lowercase().as_str() {
         "kospi" => MarketFilter::KospiOnly,
@@ -414,17 +447,34 @@ async fn run_backtest(
         _ => MarketFilter::All,
     };
 
-    let filtered_symbols: Vec<String> = symbols
+    let mut filtered_symbols: Vec<String> = symbols
         .iter()
         .filter(|s| market_filter.matches(s.as_str()))
         .map(|s| s.as_str().to_string())
         .collect();
+    filtered_symbols.sort();
+
+    let today = chrono::Local::now().naive_local().date();
+    let one_year_ago = today - chrono::Duration::days(365);
+    
+    let start_date = from
+        .map(|s| parse_date(&s))
+        .transpose()?
+        .unwrap_or_else(|| {
+            one_year_ago.year() * 10000 + one_year_ago.month() as i32 * 100 + one_year_ago.day() as i32
+        });
+    let end_date = to
+        .map(|s| parse_date(&s))
+        .transpose()?
+        .unwrap_or_else(|| {
+            today.year() * 10000 + today.month() as i32 * 100 + today.day() as i32
+        });
 
     let mut all_data: HashMap<String, Vec<OHLCV>> = HashMap::new();
     for sym_str in &filtered_symbols {
         let sym = Symbol::new(sym_str);
         if provider.load_symbol(&sym).await.is_ok() {
-            if let Ok(bars) = provider.get_ohlcv(&sym, 20240101, 20251231).await {
+            if let Ok(bars) = provider.get_ohlcv(&sym, start_date, end_date).await {
                 if !bars.is_empty() {
                     all_data.insert(sym_str.clone(), bars);
                 }
@@ -475,6 +525,8 @@ async fn run_backtest(
             rotation: rotation.to_string(),
             filter_preset: filter.to_string(),
             entry: entry.to_string(),
+            start_date: format_date(start_date),
+            end_date: format_date(end_date),
         },
         results: BacktestResults {
             total_return_pct: result.total_return,
@@ -494,13 +546,14 @@ async fn run_foreign_flow(symbol: &str, days: u32, format: OutputFormat) -> Resu
     let mut loader = ForeignFlowLoader::new(&flow_dir);
 
     let today = chrono::Local::now().naive_local().date();
+    let start_day = today - chrono::Duration::days(days as i64 * 2);
+    
     let end_date = today.year() * 10000 + today.month() as i32 * 100 + today.day() as i32;
-    let start_date = end_date - (days as i32 * 2);
+    let start_date = start_day.year() * 10000 + start_day.month() as i32 * 100 + start_day.day() as i32;
 
-    let metrics = if let Ok(flow_data) = loader.load_date_range(start_date, end_date) {
-        ForeignFlowLoader::calculate_n_day_flow(&flow_data, symbol, end_date, days)
-    } else {
-        None
+    let metrics = match loader.load_date_range(start_date, end_date) {
+        Ok(flow_data) => ForeignFlowLoader::calculate_n_day_flow(&flow_data, symbol, end_date, days),
+        Err(_) => None,
     };
 
     let output = ForeignFlowOutput {
@@ -549,7 +602,7 @@ async fn run_list(market: &str, limit: Option<usize>, format: OutputFormat) -> R
         symbols: filtered,
     };
 
-    output_result(&output, format)?;
+    output_symbol_list(&output, format)?;
     Ok(())
 }
 
@@ -571,11 +624,66 @@ fn output_result<T: Serialize>(data: &T, format: OutputFormat) -> Result<()> {
         OutputFormat::Json => {
             println!("{}", serde_json::to_string_pretty(data)?);
         }
+        OutputFormat::Csv | OutputFormat::Table => {
+            println!("{}", serde_json::to_string_pretty(data)?);
+        }
+    }
+    Ok(())
+}
+
+fn output_ohlcv(data: &OhlcvOutput, format: OutputFormat) -> Result<()> {
+    match format {
+        OutputFormat::Json => {
+            println!("{}", serde_json::to_string_pretty(data)?);
+        }
         OutputFormat::Csv => {
-            println!("{}", serde_json::to_string(data)?);
+            println!("date,open,high,low,close,volume,amount");
+            for bar in &data.bars {
+                println!("{},{},{},{},{},{},{}", 
+                    bar.date, bar.open, bar.high, bar.low, bar.close, bar.volume, bar.amount);
+            }
         }
         OutputFormat::Table => {
+            let mut table = Table::new();
+            table.load_preset(UTF8_FULL);
+            table.set_header(vec!["Date", "Open", "High", "Low", "Close", "Volume", "Amount"]);
+            for bar in &data.bars {
+                table.add_row(vec![
+                    bar.date.clone(),
+                    bar.open.to_string(),
+                    bar.high.to_string(),
+                    bar.low.to_string(),
+                    bar.close.to_string(),
+                    bar.volume.to_string(),
+                    bar.amount.to_string(),
+                ]);
+            }
+            println!("{table}");
+        }
+    }
+    Ok(())
+}
+
+fn output_symbol_list(data: &SymbolListOutput, format: OutputFormat) -> Result<()> {
+    match format {
+        OutputFormat::Json => {
             println!("{}", serde_json::to_string_pretty(data)?);
+        }
+        OutputFormat::Csv => {
+            println!("symbol");
+            for symbol in &data.symbols {
+                println!("{}", symbol);
+            }
+        }
+        OutputFormat::Table => {
+            let mut table = Table::new();
+            table.load_preset(UTF8_FULL);
+            table.set_header(vec!["Symbol"]);
+            for symbol in &data.symbols {
+                table.add_row(vec![symbol.clone()]);
+            }
+            println!("Market: {} | Count: {}", data.market, data.count);
+            println!("{table}");
         }
     }
     Ok(())
