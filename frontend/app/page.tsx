@@ -10,7 +10,7 @@ export default function Dashboard() {
   const [selectedSymbol, setSelectedSymbol] = useState<string>('222800');
   const [searchQuery, setSearchQuery] = useState('');
   const [ohlcvData, setOhlcvData] = useState<OhlcvBar[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [, setLoading] = useState(true);
   const [chartLoading, setChartLoading] = useState(false);
   const [serverStatus, setServerStatus] = useState<'connected' | 'disconnected' | 'checking'>('checking');
   const [stockCount, setStockCount] = useState(0);

@@ -10,7 +10,6 @@ import {
   StrategyDetail,
   formatPercent,
   formatDate,
-  formatKRW,
 } from '@/lib/api';
 
 const MARKETS = ['kospi', 'kosdaq', 'all'] as const;
