@@ -195,7 +195,7 @@ impl MonthlyReturns {
         for (&date, &value) in dates.iter().zip(values.iter()) {
             let year = date / 10000;
             let month = ((date % 10000) / 100) as u32;
-            if month >= 1 && month <= 12 {
+            if (1..=12).contains(&month) {
                 month_data.entry((year, month)).or_default().push(value);
             }
         }
@@ -230,13 +230,12 @@ impl MonthlyReturns {
     #[inline]
     pub fn get(&self, year: i32, month: u32) -> Option<f64> {
         let year_idx = self.years.iter().position(|&y| y == year)?;
-        if month < 1 || month > 12 {
+        if !(1..=12).contains(&month) {
             return None;
         }
-        self.returns
+        *self.returns
             .get(year_idx)?
             .get((month - 1) as usize)?
-            .clone()
     }
 
     /// Calculates yearly totals (compounded)

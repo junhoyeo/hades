@@ -257,7 +257,7 @@ With parallel execution: **5-7 days**
 - [x] Multi-year backtesting works (2022-2024)
 - [x] Full test suite passes: `cargo test --workspace`
 - [x] Frontend builds: `npm run build`
-- [ ] No clippy warnings: `cargo clippy --workspace`
+- [x] No clippy warnings: `cargo clippy --workspace`
 
 ---
 

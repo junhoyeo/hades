@@ -226,8 +226,8 @@ fn find_closest_previous_date(dir: &Path, target_date: i32) -> Option<i32> {
             continue;
         }
 
-        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-            if let Ok(file_date) = stem.parse::<i32>() {
+        if let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+            && let Ok(file_date) = stem.parse::<i32>() {
                 // Check if it's a valid YYYYMMDD format
                 let year = file_date / 10000;
                 let month = (file_date / 100) % 100;
@@ -249,7 +249,6 @@ fn find_closest_previous_date(dir: &Path, target_date: i32) -> Option<i32> {
                     }
                 }
             }
-        }
     }
 
     closest
@@ -509,8 +508,8 @@ pub fn list_available_dates(dir: &Path) -> Vec<i32> {
             continue;
         }
 
-        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-            if let Ok(file_date) = stem.parse::<i32>() {
+        if let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+            && let Ok(file_date) = stem.parse::<i32>() {
                 // Validate YYYYMMDD format
                 let year = file_date / 10000;
                 let month = (file_date / 100) % 100;
@@ -523,7 +522,6 @@ pub fn list_available_dates(dir: &Path) -> Vec<i32> {
                     dates.push(file_date);
                 }
             }
-        }
     }
 
     dates.sort();

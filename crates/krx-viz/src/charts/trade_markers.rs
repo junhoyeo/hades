@@ -387,6 +387,7 @@ pub fn draw_trade_markers(
 }
 
 #[cfg(feature = "png")]
+#[allow(clippy::too_many_arguments)]
 fn draw_trade_markers_bitmap(
     prices: &[PricePoint],
     trades: &[TradeMarker],
@@ -421,6 +422,7 @@ fn draw_trade_markers_bitmap(
 }
 
 #[cfg(feature = "svg")]
+#[allow(clippy::too_many_arguments)]
 fn draw_trade_markers_svg_impl(
     prices: &[PricePoint],
     trades: &[TradeMarker],
@@ -454,6 +456,7 @@ fn draw_trade_markers_svg_impl(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_trade_markers_impl<DB: DrawingBackend>(
     root: &DrawingArea<DB, plotters::coord::Shift>,
     prices: &[PricePoint],
@@ -645,8 +648,10 @@ pub fn draw_trade_markers_svg(
     trades: &[TradeMarker],
     output_path: &str,
 ) -> VizResult<()> {
-    let mut config = ChartConfig::default();
-    config.format = OutputFormat::Svg;
+    let config = ChartConfig {
+        format: OutputFormat::Svg,
+        ..ChartConfig::default()
+    };
     draw_trade_markers(prices, trades, output_path, &config)
 }
 

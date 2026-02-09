@@ -37,15 +37,13 @@ async fn add_column_if_not_exists(pool: &SqlitePool, table: &str, column: &str, 
 /// ```
 pub async fn create_pool(database_url: &str) -> AppResult<SqlitePool> {
     // Ensure parent directory exists
-    if let Some(path) = database_url.strip_prefix("sqlite:") {
-        if let Some(parent) = Path::new(path).parent() {
-            if !parent.exists() {
+    if let Some(path) = database_url.strip_prefix("sqlite:")
+        && let Some(parent) = Path::new(path).parent()
+            && !parent.exists() {
                 std::fs::create_dir_all(parent).map_err(|e| {
                     AppError::internal(format!("Failed to create database directory: {}", e))
                 })?;
             }
-        }
-    }
 
     let options = SqliteConnectOptions::from_str(database_url)
         .map_err(|e| AppError::internal(format!("Invalid database URL: {}", e)))?

@@ -469,6 +469,7 @@ async fn run_ohlcv(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_backtest(
     market: &str,
     strategy: &str,
@@ -518,13 +519,11 @@ async fn run_backtest(
     let mut all_data: HashMap<String, Vec<OHLCV>> = HashMap::new();
     for sym_str in &filtered_symbols {
         let sym = Symbol::new(sym_str);
-        if provider.load_symbol(&sym).await.is_ok() {
-            if let Ok(bars) = provider.get_ohlcv(&sym, start_date, end_date).await {
-                if !bars.is_empty() {
+        if provider.load_symbol(&sym).await.is_ok()
+            && let Ok(bars) = provider.get_ohlcv(&sym, start_date, end_date).await
+                && !bars.is_empty() {
                     all_data.insert(sym_str.clone(), bars);
                 }
-            }
-        }
     }
 
     if all_data.is_empty() {

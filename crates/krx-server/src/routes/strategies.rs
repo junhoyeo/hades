@@ -152,12 +152,11 @@ async fn list_strategies(
     let mut conditions = Vec::new();
     let mut params: Vec<String> = Vec::new();
     
-    if let Some(market) = &query.market {
-        if market != "all" {
+    if let Some(market) = &query.market
+        && market != "all" {
             conditions.push("UPPER(market_filter) = UPPER(?)");
             params.push(market.clone());
         }
-    }
     if let Some(fp) = &query.filter_preset {
         conditions.push("filter_preset = ?");
         params.push(fp.clone());

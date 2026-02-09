@@ -971,8 +971,8 @@ impl ForeignFlowLoader {
             } else {
                 // Try to load from file
                 let path = self.file_path(yyyymm);
-                if path.exists() {
-                    if let Ok(data) = Self::load_from_parquet(&path) {
+                if path.exists()
+                    && let Ok(data) = Self::load_from_parquet(&path) {
                         let filtered: Vec<ForeignFlowData> = data
                             .iter()
                             .filter(|d| d.date >= start_date && d.date <= end_date)
@@ -987,7 +987,6 @@ impl ForeignFlowLoader {
                             all_data.extend(filtered);
                         }
                     }
-                }
             }
 
             // Move to next month
@@ -1197,8 +1196,8 @@ impl ForeignFlowLoader {
                 continue;
             }
 
-            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                if let Ok(yyyymm) = stem.parse::<i32>() {
+            if let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+                && let Ok(yyyymm) = stem.parse::<i32>() {
                     // Validate it looks like a YYYYMM value
                     let year = yyyymm / 100;
                     let month = yyyymm % 100;
@@ -1206,7 +1205,6 @@ impl ForeignFlowLoader {
                         months.push(yyyymm);
                     }
                 }
-            }
         }
 
         months.sort();

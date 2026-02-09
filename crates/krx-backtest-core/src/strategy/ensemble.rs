@@ -121,12 +121,11 @@ fn calculate_combined_score(
     for weighted_method in &config.methods {
         let method_name = method_name(&weighted_method.method);
 
-        if let Some(scores) = method_scores.get(&method_name) {
-            if let Some(&score) = scores.get(symbol) {
+        if let Some(scores) = method_scores.get(&method_name)
+            && let Some(&score) = scores.get(symbol) {
                 total_score += score * weighted_method.weight;
                 total_weight += weighted_method.weight;
             }
-        }
     }
 
     // Return weighted average, or 0 if no scores available

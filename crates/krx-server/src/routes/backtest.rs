@@ -51,6 +51,7 @@ pub struct EnsembleMethodConfig {
 
 impl EnsembleMethodConfig {
     /// Create a new ensemble method configuration.
+    #[allow(dead_code)]
     pub fn new(method: impl Into<String>, weight: f64) -> Self {
         Self {
             method: method.into(),
@@ -60,6 +61,7 @@ impl EnsembleMethodConfig {
     }
 
     /// Create with custom parameters.
+    #[allow(dead_code)]
     pub fn with_params(method: impl Into<String>, weight: f64, params: serde_json::Value) -> Self {
         Self {
             method: method.into(),
@@ -118,6 +120,7 @@ impl Default for SelectionConfig {
 
 impl SelectionConfig {
     /// Create a single method selection config.
+    #[allow(dead_code)]
     pub fn single(method: impl Into<String>) -> Self {
         SelectionConfig::Single {
             method: method.into(),
@@ -125,6 +128,7 @@ impl SelectionConfig {
     }
 
     /// Create an ensemble selection config.
+    #[allow(dead_code)]
     pub fn ensemble(methods: Vec<EnsembleMethodConfig>) -> Self {
         SelectionConfig::Ensemble { methods }
     }
@@ -185,6 +189,7 @@ impl SelectionConfig {
     }
 
     /// Get the method names involved in this selection config.
+    #[allow(dead_code)]
     pub fn method_names(&self) -> Vec<&str> {
         match self {
             SelectionConfig::Single { method } => vec![method.as_str()],
@@ -195,6 +200,7 @@ impl SelectionConfig {
     }
 
     /// Check if this is an ensemble configuration.
+    #[allow(dead_code)]
     pub fn is_ensemble(&self) -> bool {
         matches!(self, SelectionConfig::Ensemble { .. })
     }
@@ -247,8 +253,8 @@ async fn run_backtest(
     // Convert min_avg_trading_value from 억원 (frontend unit) to KRW (internal unit)
     // Frontend sends values like 10 (meaning 10억원/day = 1B KRW)
     // Backend filters expect raw KRW values (e.g., 1_000_000_000)
-    if let Some(ref mut custom_filter) = req.custom_filter {
-        if let Some(value_in_eok) = custom_filter.min_avg_trading_value {
+    if let Some(ref mut custom_filter) = req.custom_filter
+        && let Some(value_in_eok) = custom_filter.min_avg_trading_value {
             if value_in_eok < 0 {
                 return Err(AppError::BadRequest(
                     "min_avg_trading_value cannot be negative".to_string()
@@ -256,7 +262,6 @@ async fn run_backtest(
             }
             custom_filter.min_avg_trading_value = Some(value_in_eok.saturating_mul(HUNDRED_MILLION_KRW));
         }
-    }
 
     if let Some(ref mut selection_config) = req.selection_config {
         if !selection_config.is_valid() {
@@ -368,7 +373,7 @@ async fn handle_ws(mut socket: WebSocket, state: AppState, job_id: String) {
         "type": "connected",
         "job_id": job_id,
     });
-    if socket.send(Message::Text(init_msg.to_string().into())).await.is_err() {
+    if socket.send(Message::Text(init_msg.to_string())).await.is_err() {
         return;
     }
     
@@ -380,7 +385,7 @@ async fn handle_ws(mut socket: WebSocket, state: AppState, job_id: String) {
                 "data": serde_json::from_str::<serde_json::Value>(&msg.payload).unwrap_or_default(),
             });
             
-            if socket.send(Message::Text(ws_msg.to_string().into())).await.is_err() {
+            if socket.send(Message::Text(ws_msg.to_string())).await.is_err() {
                 tracing::debug!("WebSocket disconnected for job {}", job_id);
                 break;
             }

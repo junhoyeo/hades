@@ -300,6 +300,7 @@ pub fn draw_equity_curve(
 }
 
 #[cfg(feature = "png")]
+#[allow(clippy::too_many_arguments)]
 fn draw_equity_curve_bitmap(
     data: &[EquityPointNAV],
     benchmark: Option<&[EquityPointNAV]>,
@@ -337,6 +338,7 @@ fn draw_equity_curve_bitmap(
 }
 
 #[cfg(feature = "svg")]
+#[allow(clippy::too_many_arguments)]
 fn draw_equity_curve_svg_impl(
     data: &[EquityPointNAV],
     benchmark: Option<&[EquityPointNAV]>,
@@ -373,6 +375,7 @@ fn draw_equity_curve_svg_impl(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_equity_curve_impl<DB: DrawingBackend>(
     root: &DrawingArea<DB, plotters::coord::Shift>,
     data: &[EquityPointNAV],

@@ -185,7 +185,7 @@ impl MonthlyReturns {
     /// ```
     pub fn get(&self, year: i32, month: u32) -> Option<f64> {
         let year_idx = self.years.iter().position(|&y| y == year)?;
-        if month < 1 || month > 12 {
+        if !(1..=12).contains(&month) {
             return None;
         }
         self.returns.get(year_idx)?[(month - 1) as usize]

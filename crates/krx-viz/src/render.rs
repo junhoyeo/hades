@@ -153,12 +153,14 @@ impl MeshConfig {
 ///
 /// # Returns
 /// Result indicating success or a drawing error
-pub fn configure_mesh<'a, DB: DrawingBackend, X: Ranged, Y: Ranged>(
+pub fn configure_mesh<'a, DB: DrawingBackend, X, Y>(
     chart: &mut ChartContext<'a, DB, Cartesian2d<X, Y>>,
     config: &MeshConfig,
 ) -> Result<(), DrawingAreaErrorKind<DB::ErrorType>>
 where
+    X: Ranged,
     X: ValueFormatter<X::ValueType>,
+    Y: Ranged,
     Y: ValueFormatter<Y::ValueType>,
 {
     let mut mesh = chart.configure_mesh();

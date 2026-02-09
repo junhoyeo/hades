@@ -356,6 +356,7 @@ pub fn draw_rolling_sharpe(
 }
 
 #[cfg(feature = "png")]
+#[allow(clippy::too_many_arguments)]
 fn draw_rolling_sharpe_bitmap(
     data: &[RollingPoint],
     benchmark: Option<&[RollingPoint]>,
@@ -390,6 +391,7 @@ fn draw_rolling_sharpe_bitmap(
 }
 
 #[cfg(feature = "svg")]
+#[allow(clippy::too_many_arguments)]
 fn draw_rolling_sharpe_svg_impl(
     data: &[RollingPoint],
     benchmark: Option<&[RollingPoint]>,
@@ -423,6 +425,7 @@ fn draw_rolling_sharpe_svg_impl(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_rolling_sharpe_impl<DB: DrawingBackend>(
     root: &DrawingArea<DB, plotters::coord::Shift>,
     data: &[RollingPoint],

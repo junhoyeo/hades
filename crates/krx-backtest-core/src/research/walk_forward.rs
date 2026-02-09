@@ -255,18 +255,16 @@ impl WalkForwardConfig {
             let out_start = sorted_months[idx + self.in_sample_months];
             let out_end = sorted_months[idx + self.in_sample_months + self.out_sample_months];
 
-            if let Some(start_date) = self.start_date {
-                if in_start < start_date {
+            if let Some(start_date) = self.start_date
+                && in_start < start_date {
                     idx += self.step_months;
                     continue;
                 }
-            }
 
-            if let Some(end_date) = self.end_date {
-                if out_end > end_date {
+            if let Some(end_date) = self.end_date
+                && out_end > end_date {
                     break;
                 }
-            }
 
             windows.push(WindowRange {
                 window_index: windows.len(),
@@ -278,11 +276,10 @@ impl WalkForwardConfig {
 
             idx += self.step_months;
 
-            if let Some(max) = self.total_windows {
-                if windows.len() >= max {
+            if let Some(max) = self.total_windows
+                && windows.len() >= max {
                     break;
                 }
-            }
         }
 
         windows

@@ -168,11 +168,9 @@ impl BacktestService {
         };
         
         let custom_filter_json = req.custom_filter.as_ref()
-            .map(|f| serde_json::to_string(f).ok())
-            .flatten();
+            .and_then(|f| serde_json::to_string(f).ok());
         let selection_config_json = req.selection_config.as_ref()
-            .map(|c| serde_json::to_string(c).ok())
-            .flatten();
+            .and_then(|c| serde_json::to_string(c).ok());
         
         let insert_result = sqlx::query(
             r#"INSERT INTO backtest_results (
@@ -282,13 +280,11 @@ impl BacktestService {
         for (symbol, _name) in symbols_to_load {
             let sym = Symbol::new(&symbol);
             
-            if provider.load_symbol(&sym).await.is_ok() {
-                if let Ok(bars) = provider.get_ohlcv(&sym, 20240101, 20251231).await {
-                    if !bars.is_empty() {
+            if provider.load_symbol(&sym).await.is_ok()
+                && let Ok(bars) = provider.get_ohlcv(&sym, 20240101, 20251231).await
+                    && !bars.is_empty() {
                         all_data.insert(symbol, bars);
                     }
-                }
-            }
         }
         
         if all_data.is_empty() {
@@ -325,11 +321,10 @@ impl BacktestService {
         
         let mut config = BacktestConfig::new(filter_preset, rotation, selection, entry, market);
         
-        if let Some(ref custom) = req.custom_filter {
-            if let Some(min_trading_value) = custom.min_avg_trading_value {
+        if let Some(ref custom) = req.custom_filter
+            && let Some(min_trading_value) = custom.min_avg_trading_value {
                 config.min_avg_value_override = Some(min_trading_value);
             }
-        }
         
         Ok(config)
     }
@@ -726,8 +721,8 @@ impl BacktestService {
         let start_date = selection_date - (lookback_days as i32 * 2);
         let mut loader = ForeignFlowLoader::new("./data/foreign_flow");
         
-        if let Ok(flow_data) = loader.load_date_range(start_date, selection_date) {
-            if !flow_data.is_empty() {
+        if let Ok(flow_data) = loader.load_date_range(start_date, selection_date)
+            && !flow_data.is_empty() {
                 let all_metrics = ForeignFlowLoader::calculate_all_flow_metrics(
                     &flow_data,
                     selection_date,
@@ -762,7 +757,6 @@ impl BacktestService {
                     return scores;
                 }
             }
-        }
         
         tracing::warn!(
             "Foreign flow data unavailable for date {}, using volume-momentum proxy",

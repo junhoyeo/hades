@@ -75,8 +75,10 @@ pub const BASKET_SIZE: usize = 10;
 
 /// Market filter for selecting KOSPI, KOSDAQ, or all stocks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Default)]
 pub enum MarketFilter {
     /// Include all stocks
+    #[default]
     All,
     /// KOSPI only (symbols starting with '0')
     KospiOnly,
@@ -116,11 +118,6 @@ impl MarketFilter {
     }
 }
 
-impl Default for MarketFilter {
-    fn default() -> Self {
-        MarketFilter::All
-    }
-}
 
 // =============================================================================
 // FILTER PRESETS
@@ -135,10 +132,12 @@ impl Default for MarketFilter {
 /// | Min Price      | 10,000원    | 5,000원   | 1,000원    |
 /// | Min Activity   | 90%         | 80%       | 70%        |
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Default)]
 pub enum FilterPreset {
     /// High liquidity, established stocks only
     Conservative,
     /// Balance between liquidity and universe size
+    #[default]
     Moderate,
     /// Maximum universe, minimal filtering
     Aggressive,
@@ -166,11 +165,6 @@ impl FilterPreset {
     }
 }
 
-impl Default for FilterPreset {
-    fn default() -> Self {
-        FilterPreset::Moderate
-    }
-}
 
 // =============================================================================
 // ROTATION PERIODS
@@ -178,10 +172,12 @@ impl Default for FilterPreset {
 
 /// Rotation period for portfolio rebalancing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Default)]
 pub enum RotationPeriod {
     /// Weekly rotation (~17 periods Sep-Dec)
     Weekly,
     /// Monthly rotation (4 periods Sep-Dec)
+    #[default]
     Monthly,
 }
 
@@ -211,11 +207,6 @@ impl RotationPeriod {
     }
 }
 
-impl Default for RotationPeriod {
-    fn default() -> Self {
-        RotationPeriod::Monthly
-    }
-}
 
 // =============================================================================
 // SELECTION METHODS
@@ -248,8 +239,10 @@ impl Default for RotationPeriod {
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[derive(Default)]
 pub enum SelectionMethod {
     /// Select stocks with highest momentum (price change)
+    #[default]
     Momentum,
     /// Select stocks with highest volume breakout ratio
     VolumeBreakout,
@@ -321,11 +314,6 @@ impl SelectionMethod {
     }
 }
 
-impl Default for SelectionMethod {
-    fn default() -> Self {
-        SelectionMethod::Momentum
-    }
-}
 
 // =============================================================================
 // ENTRY METHODS
@@ -333,8 +321,10 @@ impl Default for SelectionMethod {
 
 /// Entry timing method.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Default)]
 pub enum EntryMethod {
     /// Enter on the first day of the period
+    #[default]
     Day1,
     /// Wait for a 2% gap down from previous close
     GapDown,
@@ -357,11 +347,6 @@ impl EntryMethod {
     }
 }
 
-impl Default for EntryMethod {
-    fn default() -> Self {
-        EntryMethod::Day1
-    }
-}
 
 // =============================================================================
 // STOCK FILTER
@@ -806,8 +791,8 @@ pub fn filter_universe(
         let metrics =
             calculate_stock_metrics(symbol, selection_date, filter.lookback_days, all_data);
 
-        if let Some((avg_vol, avg_val, price, activity, data_days)) = metrics {
-            if data_days >= filter.lookback_days / 2
+        if let Some((avg_vol, avg_val, price, activity, data_days)) = metrics
+            && data_days >= filter.lookback_days / 2
                 && avg_vol >= filter.min_avg_volume
                 && avg_val >= filter.min_avg_value
                 && price >= filter.min_price
@@ -815,7 +800,6 @@ pub fn filter_universe(
             {
                 passed.push(symbol.clone());
             }
-        }
     }
 
     passed
@@ -863,12 +847,11 @@ pub fn filter_universe_extended(
 
     if let Some(min_months) = filter.min_listing_months {
         passed.retain(|symbol| {
-            if let Some(bars) = all_data.get(symbol) {
-                if let Some(first_bar) = bars.first() {
+            if let Some(bars) = all_data.get(symbol)
+                && let Some(first_bar) = bars.first() {
                     let listing_months = calculate_listing_months(first_bar.date, selection_date);
                     return listing_months >= min_months;
                 }
-            }
             false
         });
     }
@@ -966,11 +949,10 @@ pub fn select_stock_with_signal(
             let mut best: Option<(String, f64)> = None;
             for symbol in universe {
                 let hist = get_historical_data(all_data, symbol, selection_date);
-                if let Some(mom) = calculate_momentum(&hist, lookback_days) {
-                    if best.is_none() || mom > best.as_ref().unwrap().1 {
+                if let Some(mom) = calculate_momentum(&hist, lookback_days)
+                    && (best.is_none() || mom > best.as_ref().unwrap().1) {
                         best = Some((symbol.clone(), mom));
                     }
-                }
             }
             best
         }
@@ -978,11 +960,10 @@ pub fn select_stock_with_signal(
             let mut best: Option<(String, f64)> = None;
             for symbol in universe {
                 let hist = get_historical_data(all_data, symbol, selection_date);
-                if let Some(ratio) = calculate_volume_breakout(&hist, lookback_days) {
-                    if best.is_none() || ratio > best.as_ref().unwrap().1 {
+                if let Some(ratio) = calculate_volume_breakout(&hist, lookback_days)
+                    && (best.is_none() || ratio > best.as_ref().unwrap().1) {
                         best = Some((symbol.clone(), ratio));
                     }
-                }
             }
             best
         }
@@ -1007,11 +988,10 @@ pub fn select_stock_with_signal(
             let mut best: Option<(String, f64)> = None;
             for symbol in universe {
                 let hist = get_historical_data(all_data, symbol, selection_date);
-                if let Some(score) = score_mean_reversion(&hist, lb) {
-                    if best.is_none() || score > best.as_ref().unwrap().1 {
+                if let Some(score) = score_mean_reversion(&hist, lb)
+                    && (best.is_none() || score > best.as_ref().unwrap().1) {
                         best = Some((symbol.clone(), score));
                     }
-                }
             }
             best
         }
@@ -1024,11 +1004,10 @@ pub fn select_stock_with_signal(
             let mut best: Option<(String, f64)> = None;
             for symbol in universe {
                 let hist = get_historical_data(all_data, symbol, selection_date);
-                if let Some(score) = score_low_volatility(&hist, lb) {
-                    if best.is_none() || score > best.as_ref().unwrap().1 {
+                if let Some(score) = score_low_volatility(&hist, lb)
+                    && (best.is_none() || score > best.as_ref().unwrap().1) {
                         best = Some((symbol.clone(), score));
                     }
-                }
             }
             best
         }
