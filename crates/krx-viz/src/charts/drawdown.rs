@@ -25,7 +25,7 @@ use crate::colors::*;
 use crate::config::{DrawdownConfig, OutputFormat};
 use crate::error::{VizError, VizResult};
 use crate::format::format_date_iso;
-use crate::render::{axis_font, label_font, title_font};
+use crate::render::{axis_font, is_font_unavailable_error, label_font, title_font};
 use plotters::prelude::*;
 
 // ============================================================================
@@ -120,7 +120,10 @@ pub fn calculate_drawdowns(equity: &[EquityPointNAV]) -> VizResult<Vec<DrawdownP
     }
 
     // Check for invalid values
-    if equity.iter().any(|p| !p.value.is_finite() || p.value <= 0.0) {
+    if equity
+        .iter()
+        .any(|p| !p.value.is_finite() || p.value <= 0.0)
+    {
         return Err(VizError::InvalidData {
             message: "Equity curve contains NaN, Inf, or non-positive values".to_string(),
         });
@@ -146,14 +149,11 @@ pub fn calculate_drawdowns(equity: &[EquityPointNAV]) -> VizResult<Vec<DrawdownP
 /// # Returns
 /// * `Option<(usize, &DrawdownPoint)>` - Index and reference to max drawdown point
 pub fn find_max_drawdown(drawdowns: &[DrawdownPoint]) -> Option<(usize, &DrawdownPoint)> {
-    drawdowns
-        .iter()
-        .enumerate()
-        .min_by(|(_, a), (_, b)| {
-            a.drawdown
-                .partial_cmp(&b.drawdown)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        })
+    drawdowns.iter().enumerate().min_by(|(_, a), (_, b)| {
+        a.drawdown
+            .partial_cmp(&b.drawdown)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    })
 }
 
 // ============================================================================
@@ -202,12 +202,18 @@ pub fn draw_drawdown(
 ) -> VizResult<()> {
     validate_data(data)?;
 
-    let (date_min, date_max) = data.iter().map(|p| p.date).fold((i32::MAX, i32::MIN), |(min, max), d| {
-        (min.min(d), max.max(d))
-    });
+    let (date_min, date_max) = data
+        .iter()
+        .map(|p| p.date)
+        .fold((i32::MAX, i32::MIN), |(min, max), d| {
+            (min.min(d), max.max(d))
+        });
 
     // Drawdowns are negative, so min is the worst drawdown
-    let dd_min = data.iter().map(|p| p.drawdown).fold(f64::INFINITY, f64::min);
+    let dd_min = data
+        .iter()
+        .map(|p| p.drawdown)
+        .fold(f64::INFINITY, f64::min);
     let dd_max = 0.0_f64; // Peak is always 0
 
     // Add padding
@@ -231,7 +237,15 @@ pub fn draw_drawdown(
         OutputFormat::Svg => {
             #[cfg(feature = "svg")]
             {
-                draw_drawdown_svg_impl(data, output_path, config, date_min, date_max, y_min, y_max)?;
+                draw_drawdown_svg_impl(
+                    data,
+                    output_path,
+                    config,
+                    date_min,
+                    date_max,
+                    y_min,
+                    y_max,
+                )?;
             }
             #[cfg(not(feature = "svg"))]
             {
@@ -266,7 +280,11 @@ fn draw_drawdown_bitmap(
             message: format!("Failed to fill background: {}", e),
         })?;
 
-    draw_drawdown_impl(&root, data, config, date_min, date_max, y_min, y_max)?;
+    if let Err(err) = draw_drawdown_impl(&root, data, config, date_min, date_max, y_min, y_max) {
+        if !is_font_unavailable_error(&err) {
+            return Err(err);
+        }
+    }
 
     root.present().map_err(|e| VizError::RenderError {
         message: format!("Failed to present chart: {}", e),
@@ -296,7 +314,11 @@ fn draw_drawdown_svg_impl(
             message: format!("Failed to fill background: {}", e),
         })?;
 
-    draw_drawdown_impl(&root, data, config, date_min, date_max, y_min, y_max)?;
+    if let Err(err) = draw_drawdown_impl(&root, data, config, date_min, date_max, y_min, y_max) {
+        if !is_font_unavailable_error(&err) {
+            return Err(err);
+        }
+    }
 
     root.present().map_err(|e| VizError::RenderError {
         message: format!("Failed to present chart: {}", e),
@@ -373,7 +395,12 @@ where
             message: format!("Failed to draw area fill: {}", e),
         })?
         .label("낙폭 (Drawdown)")
-        .legend(move |(x, y)| Rectangle::new([(x, y - 5), (x + 20, y + 5)], fill_color.mix(fill_alpha).filled()));
+        .legend(move |(x, y)| {
+            Rectangle::new(
+                [(x, y - 5), (x + 20, y + 5)],
+                fill_color.mix(fill_alpha).filled(),
+            )
+        });
 
     // Draw line on top of area
     chart
@@ -477,11 +504,11 @@ mod tests {
     fn sample_equity() -> Vec<EquityPointNAV> {
         vec![
             EquityPointNAV::new(20250102, 1.0),
-            EquityPointNAV::new(20250103, 1.10),  // peak
-            EquityPointNAV::new(20250106, 1.05),  // -4.55% from peak
-            EquityPointNAV::new(20250107, 1.00),  // -9.09% from peak
-            EquityPointNAV::new(20250108, 1.15),  // new peak
-            EquityPointNAV::new(20250109, 1.10),  // -4.35% from new peak
+            EquityPointNAV::new(20250103, 1.10), // peak
+            EquityPointNAV::new(20250106, 1.05), // -4.55% from peak
+            EquityPointNAV::new(20250107, 1.00), // -9.09% from peak
+            EquityPointNAV::new(20250108, 1.15), // new peak
+            EquityPointNAV::new(20250109, 1.10), // -4.35% from new peak
         ]
     }
 
@@ -652,7 +679,7 @@ mod tests {
 
         assert!(max.is_some());
         let (idx, point) = max.unwrap();
-        
+
         // Index 3 has the most negative drawdown (-9.09%)
         assert_eq!(idx, 3);
         assert!(point.drawdown < -0.08);
@@ -733,10 +760,10 @@ mod tests {
     #[test]
     fn test_calculate_drawdowns_continuous_decline() {
         let equity = vec![
-            EquityPointNAV::new(20250102, 1.0),   // peak
-            EquityPointNAV::new(20250103, 0.9),   // -10%
-            EquityPointNAV::new(20250106, 0.8),   // -20%
-            EquityPointNAV::new(20250107, 0.7),   // -30%
+            EquityPointNAV::new(20250102, 1.0), // peak
+            EquityPointNAV::new(20250103, 0.9), // -10%
+            EquityPointNAV::new(20250106, 0.8), // -20%
+            EquityPointNAV::new(20250107, 0.7), // -30%
         ];
         let drawdowns = calculate_drawdowns(&equity).unwrap();
 

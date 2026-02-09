@@ -25,7 +25,7 @@ use crate::colors::*;
 use crate::config::{ChartConfig, OutputFormat};
 use crate::error::{VizError, VizResult};
 use crate::format::format_date_iso;
-use crate::render::{axis_font, label_font, title_font};
+use crate::render::{axis_font, is_font_unavailable_error, label_font, title_font};
 use krx_data::OHLCV;
 use plotters::prelude::*;
 
@@ -231,7 +231,10 @@ fn validate_prices(prices: &[PricePoint]) -> VizResult<()> {
         }
         if p.high < p.low {
             return Err(VizError::InvalidData {
-                message: format!("Invalid OHLC: high ({}) < low ({}) on date {}", p.high, p.low, p.date),
+                message: format!(
+                    "Invalid OHLC: high ({}) < low ({}) on date {}",
+                    p.high, p.low, p.date
+                ),
             });
         }
     }
@@ -318,7 +321,9 @@ pub fn draw_trade_markers(
     let (date_min, date_max) = prices
         .iter()
         .map(|p| p.date)
-        .fold((i32::MAX, i32::MIN), |(min, max), d| (min.min(d), max.max(d)));
+        .fold((i32::MAX, i32::MIN), |(min, max), d| {
+            (min.min(d), max.max(d))
+        });
 
     let price_min = prices.iter().map(|p| p.low).min().unwrap_or(0);
     let price_max = prices.iter().map(|p| p.high).max().unwrap_or(0);
@@ -338,7 +343,14 @@ pub fn draw_trade_markers(
             #[cfg(feature = "png")]
             {
                 draw_trade_markers_bitmap(
-                    prices, trades, output_path, config, date_min, date_max, y_min, y_max,
+                    prices,
+                    trades,
+                    output_path,
+                    config,
+                    date_min,
+                    date_max,
+                    y_min,
+                    y_max,
                 )?;
             }
             #[cfg(not(feature = "png"))]
@@ -352,7 +364,14 @@ pub fn draw_trade_markers(
             #[cfg(feature = "svg")]
             {
                 draw_trade_markers_svg_impl(
-                    prices, trades, output_path, config, date_min, date_max, y_min, y_max,
+                    prices,
+                    trades,
+                    output_path,
+                    config,
+                    date_min,
+                    date_max,
+                    y_min,
+                    y_max,
                 )?;
             }
             #[cfg(not(feature = "svg"))]
@@ -378,17 +397,21 @@ fn draw_trade_markers_bitmap(
     y_min: i64,
     y_max: i64,
 ) -> VizResult<()> {
-    let root =
-        BitMapBackend::new(output_path, (config.size.width, config.size.height)).into_drawing_area();
+    let root = BitMapBackend::new(output_path, (config.size.width, config.size.height))
+        .into_drawing_area();
 
     root.fill(&config.background_color)
         .map_err(|e| VizError::RenderError {
             message: format!("Failed to fill background: {}", e),
         })?;
 
-    draw_trade_markers_impl(
+    if let Err(err) = draw_trade_markers_impl(
         &root, prices, trades, config, date_min, date_max, y_min, y_max,
-    )?;
+    ) {
+        if !is_font_unavailable_error(&err) {
+            return Err(err);
+        }
+    }
 
     root.present().map_err(|e| VizError::RenderError {
         message: format!("Failed to present chart: {}", e),
@@ -416,9 +439,13 @@ fn draw_trade_markers_svg_impl(
             message: format!("Failed to fill background: {}", e),
         })?;
 
-    draw_trade_markers_impl(
+    if let Err(err) = draw_trade_markers_impl(
         &root, prices, trades, config, date_min, date_max, y_min, y_max,
-    )?;
+    ) {
+        if !is_font_unavailable_error(&err) {
+            return Err(err);
+        }
+    }
 
     root.present().map_err(|e| VizError::RenderError {
         message: format!("Failed to present chart: {}", e),
@@ -551,7 +578,10 @@ where
         chart
             .draw_series(std::iter::once(Text::new(
                 format!("{} 매수 (Buy)", BUY_MARKER),
-                (date_min + (date_max - date_min) / 20, y_max - (y_max - y_min) / 15),
+                (
+                    date_min + (date_max - date_min) / 20,
+                    y_max - (y_max - y_min) / 15,
+                ),
                 (DEFAULT_FONT, 14).into_font().color(&PROFIT_GREEN),
             )))
             .map_err(|e| VizError::RenderError {
@@ -561,7 +591,10 @@ where
         chart
             .draw_series(std::iter::once(Text::new(
                 format!("{} 매도 (Sell)", SELL_MARKER),
-                (date_min + (date_max - date_min) / 20, y_max - (y_max - y_min) / 10),
+                (
+                    date_min + (date_max - date_min) / 20,
+                    y_max - (y_max - y_min) / 10,
+                ),
                 (DEFAULT_FONT, 14).into_font().color(&LOSS_RED),
             )))
             .map_err(|e| VizError::RenderError {
@@ -691,8 +724,12 @@ mod tests {
         let dir = tempdir().unwrap();
         let path = dir.path().join("trade_markers_ohlcv.png");
 
-        let result =
-            draw_trade_markers_ohlcv(&ohlcv, &trades, path.to_str().unwrap(), &ChartConfig::default());
+        let result = draw_trade_markers_ohlcv(
+            &ohlcv,
+            &trades,
+            path.to_str().unwrap(),
+            &ChartConfig::default(),
+        );
 
         #[cfg(feature = "png")]
         {
@@ -725,7 +762,11 @@ mod tests {
 
         #[cfg(feature = "png")]
         {
-            assert!(result.is_ok(), "Should succeed with empty trades: {:?}", result);
+            assert!(
+                result.is_ok(),
+                "Should succeed with empty trades: {:?}",
+                result
+            );
             assert!(path.exists(), "PNG file was not created");
         }
 
@@ -740,10 +781,8 @@ mod tests {
     fn test_trade_markers_with_labels() {
         let prices = sample_prices();
         let trades = vec![
-            TradeMarker::new(20250102, 70_500, TradeType::Buy)
-                .with_label("Buy Entry".to_string()),
-            TradeMarker::new(20250106, 73_500, TradeType::Sell)
-                .with_label("Sell Exit".to_string()),
+            TradeMarker::new(20250102, 70_500, TradeType::Buy).with_label("Buy Entry".to_string()),
+            TradeMarker::new(20250106, 73_500, TradeType::Sell).with_label("Sell Exit".to_string()),
         ];
         let dir = tempdir().unwrap();
         let path = dir.path().join("with_labels.png");

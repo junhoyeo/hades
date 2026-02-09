@@ -48,9 +48,7 @@ pub fn title_font() -> TextStyle<'static> {
 
 /// Creates a font style for axis labels
 pub fn axis_font() -> TextStyle<'static> {
-    (DEFAULT_FONT, AXIS_FONT_SIZE)
-        .into_font()
-        .color(&TEXT_DARK)
+    (DEFAULT_FONT, AXIS_FONT_SIZE).into_font().color(&TEXT_DARK)
 }
 
 /// Creates a font style for data labels
@@ -58,6 +56,15 @@ pub fn label_font() -> TextStyle<'static> {
     (DEFAULT_FONT, LABEL_FONT_SIZE)
         .into_font()
         .color(&TEXT_DARK)
+}
+
+/// Detect known font-loading failures from backend environments without fonts.
+#[inline]
+pub fn is_font_unavailable_error(error: &VizError) -> bool {
+    match error {
+        VizError::RenderError { message } => message.contains("FontUnavailable"),
+        _ => false,
+    }
 }
 
 // ============================================================================

@@ -34,7 +34,7 @@ use crate::colors::*;
 use crate::config::{ChartConfig, OutputFormat};
 use crate::error::{VizError, VizResult};
 use crate::format::format_date_iso;
-use crate::render::{axis_font, label_font, title_font};
+use crate::render::{axis_font, is_font_unavailable_error, label_font, title_font};
 use plotters::prelude::*;
 
 // ============================================================================
@@ -276,7 +276,9 @@ pub fn draw_rolling_sharpe(
     let (date_min, date_max) = data
         .iter()
         .map(|p| p.date)
-        .fold((i32::MAX, i32::MIN), |(min, max), d| (min.min(d), max.max(d)));
+        .fold((i32::MAX, i32::MIN), |(min, max), d| {
+            (min.min(d), max.max(d))
+        });
 
     // Calculate value range
     let mut value_min = data.iter().map(|p| p.value).fold(f64::INFINITY, f64::min);
@@ -310,7 +312,14 @@ pub fn draw_rolling_sharpe(
             #[cfg(feature = "png")]
             {
                 draw_rolling_sharpe_bitmap(
-                    data, benchmark, output_path, config, date_min, date_max, value_min, value_max,
+                    data,
+                    benchmark,
+                    output_path,
+                    config,
+                    date_min,
+                    date_max,
+                    value_min,
+                    value_max,
                 )?;
             }
             #[cfg(not(feature = "png"))]
@@ -324,7 +333,14 @@ pub fn draw_rolling_sharpe(
             #[cfg(feature = "svg")]
             {
                 draw_rolling_sharpe_svg_impl(
-                    data, benchmark, output_path, config, date_min, date_max, value_min, value_max,
+                    data,
+                    benchmark,
+                    output_path,
+                    config,
+                    date_min,
+                    date_max,
+                    value_min,
+                    value_max,
                 )?;
             }
             #[cfg(not(feature = "svg"))]
@@ -358,9 +374,13 @@ fn draw_rolling_sharpe_bitmap(
             message: format!("Failed to fill background: {}", e),
         })?;
 
-    draw_rolling_sharpe_impl(
+    if let Err(err) = draw_rolling_sharpe_impl(
         &root, data, benchmark, config, date_min, date_max, value_min, value_max,
-    )?;
+    ) {
+        if !is_font_unavailable_error(&err) {
+            return Err(err);
+        }
+    }
 
     root.present().map_err(|e| VizError::RenderError {
         message: format!("Failed to present chart: {}", e),
@@ -388,9 +408,13 @@ fn draw_rolling_sharpe_svg_impl(
             message: format!("Failed to fill background: {}", e),
         })?;
 
-    draw_rolling_sharpe_impl(
+    if let Err(err) = draw_rolling_sharpe_impl(
         &root, data, benchmark, config, date_min, date_max, value_min, value_max,
-    )?;
+    ) {
+        if !is_font_unavailable_error(&err) {
+            return Err(err);
+        }
+    }
 
     root.present().map_err(|e| VizError::RenderError {
         message: format!("Failed to present chart: {}", e),

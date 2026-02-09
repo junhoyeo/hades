@@ -82,8 +82,7 @@ impl TradingDate {
         let day = (date % 100) as u32;
 
         // Use chrono for proper calendar validation
-        chrono::NaiveDate::from_ymd_opt(year, month, day)
-            .ok_or(VizError::InvalidDate { date })?;
+        chrono::NaiveDate::from_ymd_opt(year, month, day).ok_or(VizError::InvalidDate { date })?;
 
         Ok(Self(date))
     }
@@ -178,7 +177,8 @@ pub fn format_krw(amount: i64) -> String {
             if billions.fract() == 0.0 {
                 format!("{}₩{}억", sign, billions as i64)
             } else {
-                format!("{}₩{:.1}억", sign, billions)
+                let truncated = (billions * 10.0).floor() / 10.0;
+                format!("{}₩{:.1}억", sign, truncated)
             }
         }
         // 만 (10 thousand) - 10,000

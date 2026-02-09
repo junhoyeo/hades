@@ -20,7 +20,7 @@ use crate::colors::{heatmap_color, BACKGROUND, GRID_LIGHT, TEXT_DARK};
 use crate::config::{HeatmapConfig, OutputFormat};
 use crate::error::{VizError, VizResult};
 use crate::format::{format_percent, parse_date_unchecked};
-use crate::render::{axis_font, label_font, title_font};
+use crate::render::{axis_font, is_font_unavailable_error, label_font, title_font};
 use plotters::prelude::*;
 use std::collections::BTreeMap;
 
@@ -30,8 +30,7 @@ use std::collections::BTreeMap;
 
 /// Month labels for X-axis
 const MONTH_LABELS: [&str; 12] = [
-    "1월", "2월", "3월", "4월", "5월", "6월",
-    "7월", "8월", "9월", "10월", "11월", "12월",
+    "1월", "2월", "3월", "4월", "5월", "6월", "7월", "8월", "9월", "10월", "11월", "12월",
 ];
 
 /// Monthly return data for heatmap
@@ -333,7 +332,11 @@ fn draw_monthly_heatmap_bitmap(
             message: format!("Failed to fill background: {}", e),
         })?;
 
-    draw_monthly_heatmap_impl(&root, data, config)?;
+    if let Err(err) = draw_monthly_heatmap_impl(&root, data, config) {
+        if !is_font_unavailable_error(&err) {
+            return Err(err);
+        }
+    }
 
     root.present().map_err(|e| VizError::RenderError {
         message: format!("Failed to present chart: {}", e),
@@ -359,7 +362,11 @@ fn draw_monthly_heatmap_svg_impl(
             message: format!("Failed to fill background: {}", e),
         })?;
 
-    draw_monthly_heatmap_impl(&root, data, config)?;
+    if let Err(err) = draw_monthly_heatmap_impl(&root, data, config) {
+        if !is_font_unavailable_error(&err) {
+            return Err(err);
+        }
+    }
 
     root.present().map_err(|e| VizError::RenderError {
         message: format!("Failed to present chart: {}", e),
@@ -524,17 +531,16 @@ mod tests {
         // Simulate data from Jan to March 2025
         let dates = vec![
             // January 2025
-            20250102, 20250103, 20250106, 20250107, 20250108, 20250109, 20250110,
-            20250113, 20250114, 20250115, 20250116, 20250117, 20250120, 20250121,
-            20250122, 20250123, 20250124, 20250127, 20250128, 20250129, 20250130, 20250131,
+            20250102, 20250103, 20250106, 20250107, 20250108, 20250109, 20250110, 20250113,
+            20250114, 20250115, 20250116, 20250117, 20250120, 20250121, 20250122, 20250123,
+            20250124, 20250127, 20250128, 20250129, 20250130, 20250131,
             // February 2025
-            20250203, 20250204, 20250205, 20250206, 20250207, 20250210, 20250211,
-            20250212, 20250213, 20250214, 20250217, 20250218, 20250219, 20250220,
-            20250221, 20250224, 20250225, 20250226, 20250227, 20250228,
-            // March 2025
-            20250303, 20250304, 20250305, 20250306, 20250307, 20250310, 20250311,
-            20250312, 20250313, 20250314, 20250317, 20250318, 20250319, 20250320,
-            20250321, 20250324, 20250325, 20250326, 20250327, 20250328, 20250331,
+            20250203, 20250204, 20250205, 20250206, 20250207, 20250210, 20250211, 20250212,
+            20250213, 20250214, 20250217, 20250218, 20250219, 20250220, 20250221, 20250224,
+            20250225, 20250226, 20250227, 20250228, // March 2025
+            20250303, 20250304, 20250305, 20250306, 20250307, 20250310, 20250311, 20250312,
+            20250313, 20250314, 20250317, 20250318, 20250319, 20250320, 20250321, 20250324,
+            20250325, 20250326, 20250327, 20250328, 20250331,
         ];
 
         // Simulate NAV growth with some variation

@@ -21,7 +21,7 @@ use crate::colors::*;
 use crate::config::{EquityCurveConfig, OutputFormat};
 use crate::error::{VizError, VizResult};
 use crate::format::format_date_iso;
-use crate::render::{axis_font, label_font, title_font};
+use crate::render::{axis_font, is_font_unavailable_error, label_font, title_font};
 use plotters::prelude::*;
 
 // ============================================================================
@@ -227,11 +227,17 @@ pub fn draw_equity_curve(
         });
 
     let mut value_min = data.iter().map(|p| p.value).fold(f64::INFINITY, f64::min);
-    let mut value_max = data.iter().map(|p| p.value).fold(f64::NEG_INFINITY, f64::max);
+    let mut value_max = data
+        .iter()
+        .map(|p| p.value)
+        .fold(f64::NEG_INFINITY, f64::max);
 
     if let Some(bench) = benchmark {
         let bench_min = bench.iter().map(|p| p.value).fold(f64::INFINITY, f64::min);
-        let bench_max = bench.iter().map(|p| p.value).fold(f64::NEG_INFINITY, f64::max);
+        let bench_max = bench
+            .iter()
+            .map(|p| p.value)
+            .fold(f64::NEG_INFINITY, f64::max);
         value_min = value_min.min(bench_min);
         value_max = value_max.max(bench_max);
     }
@@ -315,16 +321,13 @@ fn draw_equity_curve_bitmap(
             message: format!("Failed to fill background: {}", e),
         })?;
 
-    draw_equity_curve_impl(
-        &root,
-        data,
-        benchmark,
-        config,
-        date_min,
-        date_max,
-        value_min,
-        value_max,
-    )?;
+    if let Err(err) = draw_equity_curve_impl(
+        &root, data, benchmark, config, date_min, date_max, value_min, value_max,
+    ) {
+        if !is_font_unavailable_error(&err) {
+            return Err(err);
+        }
+    }
 
     root.present().map_err(|e| VizError::RenderError {
         message: format!("Failed to present chart: {}", e),
@@ -355,16 +358,13 @@ fn draw_equity_curve_svg_impl(
             message: format!("Failed to fill background: {}", e),
         })?;
 
-    draw_equity_curve_impl(
-        &root,
-        data,
-        benchmark,
-        config,
-        date_min,
-        date_max,
-        value_min,
-        value_max,
-    )?;
+    if let Err(err) = draw_equity_curve_impl(
+        &root, data, benchmark, config, date_min, date_max, value_min, value_max,
+    ) {
+        if !is_font_unavailable_error(&err) {
+            return Err(err);
+        }
+    }
 
     root.present().map_err(|e| VizError::RenderError {
         message: format!("Failed to present chart: {}", e),
@@ -386,8 +386,12 @@ fn draw_equity_curve_impl<DB: DrawingBackend>(
 where
     DB::ErrorType: std::error::Error + Send + Sync + 'static,
 {
-    let title = config.base.title.clone().unwrap_or_else(|| "수익률 곡선 (Equity Curve)".to_string());
-    
+    let title = config
+        .base
+        .title
+        .clone()
+        .unwrap_or_else(|| "수익률 곡선 (Equity Curve)".to_string());
+
     let mut chart = ChartBuilder::on(root)
         .margin(config.base.margin)
         .x_label_area_size(config.base.label_area_size)
@@ -427,7 +431,10 @@ where
                 })?
                 .label("벤치마크 (Benchmark)")
                 .legend(|(x, y)| {
-                    PathElement::new(vec![(x, y), (x + 20, y)], config.benchmark_color.stroke_width(2))
+                    PathElement::new(
+                        vec![(x, y), (x + 20, y)],
+                        config.benchmark_color.stroke_width(2),
+                    )
                 });
         }
     }
@@ -442,7 +449,10 @@ where
         })?
         .label("전략 (Strategy)")
         .legend(|(x, y)| {
-            PathElement::new(vec![(x, y), (x + 20, y)], config.strategy_color.stroke_width(2))
+            PathElement::new(
+                vec![(x, y), (x + 20, y)],
+                config.strategy_color.stroke_width(2),
+            )
         });
 
     if config.base.show_legend {

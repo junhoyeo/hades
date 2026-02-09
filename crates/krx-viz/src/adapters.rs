@@ -233,7 +233,10 @@ impl MonthlyReturns {
         if month < 1 || month > 12 {
             return None;
         }
-        self.returns.get(year_idx)?.get((month - 1) as usize)?.clone()
+        self.returns
+            .get(year_idx)?
+            .get((month - 1) as usize)?
+            .clone()
     }
 
     /// Calculates yearly totals (compounded)
@@ -424,7 +427,12 @@ pub fn cross_sectional_to_rolling_sharpe(
     }
 
     // Pad with None for first (window - 1) values to maintain date alignment
-    let mut rolling: Vec<Option<RollingPoint>> = vec![None; window.saturating_sub(1)];
+    // When window is larger than available data, preserve output length alignment.
+    let mut rolling: Vec<Option<RollingPoint>> = if window > returns.len() {
+        vec![None; returns.len()]
+    } else {
+        vec![None; window.saturating_sub(1)]
+    };
 
     if returns.len() >= window {
         let annualization = (252.0_f64).sqrt();
@@ -596,7 +604,9 @@ mod tests {
         assert!(rows
             .iter()
             .any(|(n, v)| *n == "Total Return" && v == "25.00%"));
-        assert!(rows.iter().any(|(n, v)| *n == "Sharpe Ratio" && v == "1.50"));
+        assert!(rows
+            .iter()
+            .any(|(n, v)| *n == "Sharpe Ratio" && v == "1.50"));
         assert!(rows.iter().any(|(n, v)| *n == "Total Trades" && v == "50"));
     }
 
@@ -778,9 +788,7 @@ mod tests {
         assert!(result.is_err());
 
         // Check error message content
-        if let Err(VizError::InvalidData { message }) =
-            validate_date_order(&[20250102, 20250101])
-        {
+        if let Err(VizError::InvalidData { message }) = validate_date_order(&[20250102, 20250101]) {
             assert!(message.contains("sorted ascending"));
             assert!(message.contains("20250102"));
             assert!(message.contains("20250101"));
@@ -849,8 +857,34 @@ mod tests {
         let mut monthly = MonthlyReturns::empty();
         monthly.years = vec![2020, 2021];
         monthly.returns = vec![
-            [Some(0.05), Some(0.03), None, None, None, None, None, None, None, None, None, None],
-            [Some(0.02), None, None, None, None, None, None, None, None, None, None, None],
+            [
+                Some(0.05),
+                Some(0.03),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ],
+            [
+                Some(0.02),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ],
         ];
 
         assert_eq!(monthly.get(2020, 1), Some(0.05));
@@ -866,9 +900,20 @@ mod tests {
     fn test_monthly_returns_yearly_totals() {
         let mut monthly = MonthlyReturns::empty();
         monthly.years = vec![2020];
-        monthly.returns = vec![
-            [Some(0.10), Some(0.05), None, None, None, None, None, None, None, None, None, None],
-        ];
+        monthly.returns = vec![[
+            Some(0.10),
+            Some(0.05),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        ]];
 
         let totals = monthly.yearly_totals();
         assert_eq!(totals.len(), 1);
@@ -900,7 +945,11 @@ mod tests {
 
         // Should handle zero values gracefully
         assert!(!rows.is_empty());
-        assert!(rows.iter().any(|(n, v)| *n == "Total Return" && v == "0.00%"));
-        assert!(rows.iter().any(|(n, v)| *n == "Sharpe Ratio" && v == "0.00"));
+        assert!(rows
+            .iter()
+            .any(|(n, v)| *n == "Total Return" && v == "0.00%"));
+        assert!(rows
+            .iter()
+            .any(|(n, v)| *n == "Sharpe Ratio" && v == "0.00"));
     }
 }

@@ -135,7 +135,7 @@ Implement additional selection and rotation strategies.
   - Parameters: lookback period, z-score threshold
   - **Parallelizable**: YES (with TASK-STR-002, 003, 004)
 
-- [ ] **TASK-STR-002**: Add Relative Strength Selection
+- [x] **TASK-STR-002**: Add Relative Strength Selection
   - File: `crates/krx-backtest-core/src/strategy/relative_strength.rs`
   - Compare stock momentum vs sector/market benchmark
   - Rank by outperformance (relative momentum)
@@ -176,7 +176,7 @@ Add tools for multi-year testing and parameter optimization.
 
 ### Tasks
 
-- [ ] **TASK-RES-001**: Add date range validation for multi-year backtests
+- [x] **TASK-RES-001**: Add date range validation for multi-year backtests
   - File: `crates/krx-backtest-core/src/config.rs`
   - Allow start_date from 2020-01-01
   - Handle data gaps gracefully
@@ -209,7 +209,7 @@ Final integration and cleanup.
 
 ### Tasks
 
-- [ ] **TASK-POL-001**: Add comprehensive indicator tests
+- [x] **TASK-POL-001**: Add comprehensive indicator tests
   - File: `crates/krx-backtest-core/src/indicators/tests.rs`
   - Property tests: RSI always 0-100, SMA always in range
   - Golden value tests: compare with pandas-ta output
@@ -255,8 +255,8 @@ With parallel execution: **5-7 days**
 - [x] 5 new frontend visualizations working
 - [x] 3 new selection strategies available in UI (MeanReversion, LowVolatility, DualMomentum)
 - [x] Multi-year backtesting works (2022-2024)
-- [ ] Full test suite passes: `cargo test --workspace`
-- [ ] Frontend builds: `npm run build`
+- [x] Full test suite passes: `cargo test --workspace`
+- [x] Frontend builds: `npm run build`
 - [ ] No clippy warnings: `cargo clippy --workspace`
 
 ---
