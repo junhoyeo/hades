@@ -1255,6 +1255,7 @@ dependencies = [
  "krx-backtest-core",
  "krx-data",
  "krx-market",
+ "krx-viz",
  "rust_decimal",
  "serde",
  "serde_json",

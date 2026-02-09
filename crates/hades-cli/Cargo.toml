@@ -14,6 +14,7 @@ path = "src/main.rs"
 krx-data = { path = "../krx-data" }
 krx-backtest-core = { path = "../krx-backtest-core" }
 krx-market = { path = "../krx-market" }
+krx-viz = { path = "../krx-viz", features = ["svg"] }
 clap = { version = "4", features = ["derive"] }
 tokio.workspace = true
 serde.workspace = true
