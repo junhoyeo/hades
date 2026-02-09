@@ -202,6 +202,109 @@ impl std::fmt::Display for BacktestFidelity {
     }
 }
 
+/// Earliest supported start date for multi-year backtests (YYYYMMDD).
+pub const MIN_MULTI_YEAR_START_DATE: i32 = 20200101;
+
+/// Validated and normalized date range for multi-year backtests.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ValidatedDateRange {
+    /// Requested range start from user input.
+    pub requested_start_date: i32,
+    /// Requested range end from user input.
+    pub requested_end_date: i32,
+    /// Effective range start adjusted to available data.
+    pub effective_start_date: i32,
+    /// Effective range end adjusted to available data.
+    pub effective_end_date: i32,
+    /// Optional non-fatal note when boundaries were adjusted.
+    pub note: Option<String>,
+}
+
+/// Validate requested date range for multi-year backtests.
+///
+/// Rules:
+/// - Dates must be valid YYYYMMDD calendar dates.
+/// - `start_date` must be >= 20200101.
+/// - `start_date` must be <= `end_date`.
+pub fn validate_multi_year_date_range(start_date: i32, end_date: i32) -> Result<(), String> {
+    if !is_valid_yyyymmdd(start_date) {
+        return Err(format!("start_date is invalid: {}", start_date));
+    }
+    if !is_valid_yyyymmdd(end_date) {
+        return Err(format!("end_date is invalid: {}", end_date));
+    }
+    if start_date < MIN_MULTI_YEAR_START_DATE {
+        return Err(format!(
+            "start_date must be >= {} for multi-year backtests, got {}",
+            MIN_MULTI_YEAR_START_DATE, start_date
+        ));
+    }
+    if start_date > end_date {
+        return Err(format!(
+            "start_date must be <= end_date, got start_date={} end_date={}",
+            start_date, end_date
+        ));
+    }
+    Ok(())
+}
+
+/// Validate and normalize a requested range against available data dates.
+///
+/// This handles data gaps gracefully by snapping the requested boundaries to the
+/// nearest available dates inside the requested range.
+pub fn normalize_date_range_to_available(
+    start_date: i32,
+    end_date: i32,
+    available_dates: &[i32],
+) -> Result<ValidatedDateRange, String> {
+    validate_multi_year_date_range(start_date, end_date)?;
+
+    if available_dates.is_empty() {
+        return Err("no available data dates".to_string());
+    }
+
+    let mut sorted = available_dates.to_vec();
+    sorted.sort_unstable();
+
+    let effective_start = sorted.iter().find(|&&d| d >= start_date).copied();
+    let effective_end = sorted.iter().rev().find(|&&d| d <= end_date).copied();
+
+    let (effective_start_date, effective_end_date) = match (effective_start, effective_end) {
+        (Some(s), Some(e)) if s <= e => (s, e),
+        _ => {
+            return Err(format!(
+                "no available dates within requested range {}..{}",
+                start_date, end_date
+            ))
+        }
+    };
+
+    let note = if effective_start_date != start_date || effective_end_date != end_date {
+        Some(format!(
+            "Adjusted date range from {}..{} to {}..{} due to data gaps",
+            start_date, end_date, effective_start_date, effective_end_date
+        ))
+    } else {
+        None
+    };
+
+    Ok(ValidatedDateRange {
+        requested_start_date: start_date,
+        requested_end_date: end_date,
+        effective_start_date,
+        effective_end_date,
+        note,
+    })
+}
+
+#[inline]
+fn is_valid_yyyymmdd(date: i32) -> bool {
+    let year = date / 10000;
+    let month = (date / 100) % 100;
+    let day = date % 100;
+    chrono::NaiveDate::from_ymd_opt(year, month as u32, day as u32).is_some()
+}
+
 /// Configuration for vectorized backtesting of single-asset strategies.
 ///
 /// This struct holds all the parameters needed to run a vectorized backtest,
@@ -1027,13 +1130,44 @@ mod tests {
     #[test]
     fn test_backtest_fidelity_all_variants() {
         let variants = [BacktestFidelity::DailyBars, BacktestFidelity::Intraday];
-        
+
         for variant in variants {
             let _name = variant.name();
             let _korean = variant.korean_name();
             let _vi = variant.simulate_vi_halts();
             let _phases = variant.enforce_session_phases();
         }
+    }
+
+    #[test]
+    fn test_validate_multi_year_date_range_valid() {
+        let result = validate_multi_year_date_range(20200101, 20241231);
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_validate_multi_year_date_range_rejects_before_2020() {
+        let result = validate_multi_year_date_range(20191231, 20241231);
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        assert!(err.contains("start_date must be >= 20200101"));
+    }
+
+    #[test]
+    fn test_normalize_date_range_to_available_adjusts_gaps() {
+        let available = vec![20200102, 20200103, 20200106, 20200107, 20200108];
+        let result = normalize_date_range_to_available(20200101, 20200110, &available).unwrap();
+
+        assert_eq!(result.effective_start_date, 20200102);
+        assert_eq!(result.effective_end_date, 20200108);
+        assert!(result.note.is_some());
+    }
+
+    #[test]
+    fn test_normalize_date_range_to_available_no_overlap() {
+        let available = vec![20200102, 20200103, 20200106];
+        let result = normalize_date_range_to_available(20200201, 20200228, &available);
+        assert!(result.is_err());
     }
 
     #[test]
@@ -1070,7 +1204,7 @@ mod tests {
     fn test_vectorized_config_fidelity_getter_setter() {
         let mut config = VectorizedBacktestConfig::default();
         assert_eq!(config.get_fidelity(), BacktestFidelity::DailyBars);
-        
+
         config.set_fidelity(BacktestFidelity::Intraday);
         assert_eq!(config.get_fidelity(), BacktestFidelity::Intraday);
         assert_eq!(config.fidelity, BacktestFidelity::Intraday);
@@ -1191,16 +1325,16 @@ mod tests {
     #[test]
     fn test_vectorized_config_field_access() {
         let mut config = VectorizedBacktestConfig::new(1_000_000.0);
-        
+
         config.initial_cash = 50_000_000.0;
         assert_eq!(config.initial_cash, 50_000_000.0);
-        
+
         config.commission_bps = 10.0;
         assert_eq!(config.commission_bps, 10.0);
-        
+
         config.slippage_bps = 15.0;
         assert_eq!(config.slippage_bps, 15.0);
-        
+
         config.annualization_days = 365;
         assert_eq!(config.annualization_days, 365);
     }
@@ -1210,7 +1344,7 @@ mod tests {
         let mut config = VectorizedBacktestConfig::new(100_000_000.0);
         config.commission_bps = 10.0;
         config.slippage_bps = 20.0;
-        
+
         assert!((config.commission_rate() - 0.001).abs() < 1e-10);
         assert!((config.slippage_rate() - 0.002).abs() < 1e-10);
         assert!((config.total_cost_rate() - 0.003).abs() < 1e-10);
@@ -1221,7 +1355,7 @@ mod tests {
         let mut config = VectorizedBacktestConfig::new(1_000_000.0);
         config.commission_bps = 0.0;
         config.slippage_bps = 0.0;
-        
+
         assert!(config.is_valid());
         assert_eq!(config.commission_rate(), 0.0);
         assert_eq!(config.slippage_rate(), 0.0);

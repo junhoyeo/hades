@@ -29,14 +29,16 @@ pub mod dual_momentum;
 pub mod ensemble;
 pub mod low_volatility;
 pub mod mean_reversion;
+pub mod relative_strength;
 
 pub use dual_momentum::{
     calculate_momentum_return, filter_by_dual_momentum, filter_by_dual_momentum_with_returns,
     passes_dual_momentum, DualMomentumFilter, DEFAULT_LOOKBACK_DAYS,
 };
-pub use ensemble::{EnsembleConfig, WeightedMethod, ensemble_select, select_top_n};
+pub use ensemble::{ensemble_select, select_top_n, EnsembleConfig, WeightedMethod};
 pub use low_volatility::{score_low_volatility, DEFAULT_LOW_VOLATILITY_LOOKBACK};
 pub use mean_reversion::{score_mean_reversion, DEFAULT_MEAN_REVERSION_LOOKBACK};
+pub use relative_strength::{score_relative_strength, DEFAULT_RELATIVE_STRENGTH_LOOKBACK};
 
 use chrono::{Datelike, NaiveDate, Weekday};
 use krx_data::{ForeignFlowParams, OHLCV};
@@ -106,7 +108,11 @@ impl MarketFilter {
     /// Returns all market filter variants.
     #[inline]
     pub fn all() -> Vec<MarketFilter> {
-        vec![MarketFilter::All, MarketFilter::KospiOnly, MarketFilter::KosdaqOnly]
+        vec![
+            MarketFilter::All,
+            MarketFilter::KospiOnly,
+            MarketFilter::KosdaqOnly,
+        ]
     }
 }
 
@@ -256,6 +262,11 @@ pub enum SelectionMethod {
         /// Lookback period in days for calculating mean
         lookback: usize,
     },
+    /// Relative strength strategy (상대강도) - select stocks outperforming market baseline
+    RelativeStrength {
+        /// Lookback period in days for calculating relative return
+        lookback: usize,
+    },
     /// Low volatility strategy (저변동성) - select stocks with lowest volatility
     LowVolatility {
         /// Lookback period in days for calculating volatility
@@ -272,6 +283,7 @@ impl SelectionMethod {
             SelectionMethod::ForeignFlow(_) => "ForeignFlow",
             SelectionMethod::Random => "Random",
             SelectionMethod::MeanReversion { .. } => "MeanReversion",
+            SelectionMethod::RelativeStrength { .. } => "RelativeStrength",
             SelectionMethod::LowVolatility { .. } => "LowVolatility",
         }
     }
@@ -284,6 +296,7 @@ impl SelectionMethod {
             SelectionMethod::ForeignFlow(_) => "외국인 수급",
             SelectionMethod::Random => "랜덤",
             SelectionMethod::MeanReversion { .. } => "평균회귀",
+            SelectionMethod::RelativeStrength { .. } => "상대강도",
             SelectionMethod::LowVolatility { .. } => "저변동성",
         }
     }
@@ -295,8 +308,15 @@ impl SelectionMethod {
             SelectionMethod::VolumeBreakout,
             SelectionMethod::ForeignFlow(ForeignFlowParams::default()),
             SelectionMethod::Random,
-            SelectionMethod::MeanReversion { lookback: DEFAULT_MEAN_REVERSION_LOOKBACK },
-            SelectionMethod::LowVolatility { lookback: DEFAULT_LOW_VOLATILITY_LOOKBACK },
+            SelectionMethod::MeanReversion {
+                lookback: DEFAULT_MEAN_REVERSION_LOOKBACK,
+            },
+            SelectionMethod::RelativeStrength {
+                lookback: DEFAULT_RELATIVE_STRENGTH_LOOKBACK,
+            },
+            SelectionMethod::LowVolatility {
+                lookback: DEFAULT_LOW_VOLATILITY_LOOKBACK,
+            },
         ]
     }
 }
@@ -783,7 +803,8 @@ pub fn filter_universe(
     let mut passed = Vec::new();
 
     for symbol in universe {
-        let metrics = calculate_stock_metrics(symbol, selection_date, filter.lookback_days, all_data);
+        let metrics =
+            calculate_stock_metrics(symbol, selection_date, filter.lookback_days, all_data);
 
         if let Some((avg_vol, avg_val, price, activity, data_days)) = metrics {
             if data_days >= filter.lookback_days / 2
@@ -978,7 +999,11 @@ pub fn select_stock_with_signal(
             Some((universe[idx].clone(), 0.0))
         }
         SelectionMethod::MeanReversion { lookback } => {
-            let lb = if lookback > 0 { lookback } else { lookback_days };
+            let lb = if lookback > 0 {
+                lookback
+            } else {
+                lookback_days
+            };
             let mut best: Option<(String, f64)> = None;
             for symbol in universe {
                 let hist = get_historical_data(all_data, symbol, selection_date);
@@ -991,7 +1016,11 @@ pub fn select_stock_with_signal(
             best
         }
         SelectionMethod::LowVolatility { lookback } => {
-            let lb = if lookback > 0 { lookback } else { lookback_days };
+            let lb = if lookback > 0 {
+                lookback
+            } else {
+                lookback_days
+            };
             let mut best: Option<(String, f64)> = None;
             for symbol in universe {
                 let hist = get_historical_data(all_data, symbol, selection_date);
@@ -1002,6 +1031,35 @@ pub fn select_stock_with_signal(
                 }
             }
             best
+        }
+        SelectionMethod::RelativeStrength { lookback } => {
+            let lb = if lookback > 0 {
+                lookback
+            } else {
+                lookback_days
+            };
+            let momentum_scores: Vec<(String, f64)> = universe
+                .iter()
+                .filter_map(|symbol| {
+                    let hist = get_historical_data(all_data, symbol, selection_date);
+                    calculate_momentum(&hist, lb).map(|m| (symbol.clone(), m))
+                })
+                .collect();
+
+            if momentum_scores.is_empty() {
+                return None;
+            }
+
+            let benchmark =
+                momentum_scores.iter().map(|(_, m)| *m).sum::<f64>() / momentum_scores.len() as f64;
+
+            momentum_scores
+                .into_iter()
+                .map(|(symbol, stock_momentum)| {
+                    let score = stock_momentum - benchmark;
+                    (symbol, score)
+                })
+                .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
         }
     }
 }
@@ -1071,7 +1129,11 @@ pub fn select_top_k_stocks(
                 .collect()
         }
         SelectionMethod::MeanReversion { lookback } => {
-            let lb = if lookback > 0 { lookback } else { lookback_days };
+            let lb = if lookback > 0 {
+                lookback
+            } else {
+                lookback_days
+            };
             let mut scored: Vec<(String, f64)> = universe
                 .iter()
                 .filter_map(|symbol| {
@@ -1084,7 +1146,11 @@ pub fn select_top_k_stocks(
             scored
         }
         SelectionMethod::LowVolatility { lookback } => {
-            let lb = if lookback > 0 { lookback } else { lookback_days };
+            let lb = if lookback > 0 {
+                lookback
+            } else {
+                lookback_days
+            };
             let mut scored: Vec<(String, f64)> = universe
                 .iter()
                 .filter_map(|symbol| {
@@ -1092,6 +1158,38 @@ pub fn select_top_k_stocks(
                     score_low_volatility(&hist, lb).map(|s| (symbol.clone(), s))
                 })
                 .collect();
+            scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+            scored.truncate(k);
+            scored
+        }
+        SelectionMethod::RelativeStrength { lookback } => {
+            let lb = if lookback > 0 {
+                lookback
+            } else {
+                lookback_days
+            };
+            let momentum_scores: Vec<(String, f64)> = universe
+                .iter()
+                .filter_map(|symbol| {
+                    let hist = get_historical_data(all_data, symbol, selection_date);
+                    calculate_momentum(&hist, lb).map(|m| (symbol.clone(), m))
+                })
+                .collect();
+
+            if momentum_scores.is_empty() {
+                return Vec::new();
+            }
+
+            let benchmark =
+                momentum_scores.iter().map(|(_, m)| *m).sum::<f64>() / momentum_scores.len() as f64;
+            let mut scored: Vec<(String, f64)> = momentum_scores
+                .into_iter()
+                .map(|(symbol, stock_momentum)| {
+                    let score = stock_momentum - benchmark;
+                    (symbol, score)
+                })
+                .collect();
+
             scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
             scored.truncate(k);
             scored
@@ -1191,11 +1289,7 @@ pub struct TradeExecution {
 }
 
 /// Execute a trade and return (new_value, return_pct).
-pub fn execute_trade(
-    bars: &[OHLCV],
-    entry_idx: usize,
-    capital: i64,
-) -> Option<(i64, f64)> {
+pub fn execute_trade(bars: &[OHLCV], entry_idx: usize, capital: i64) -> Option<(i64, f64)> {
     execute_trade_detailed(bars, entry_idx, capital).map(|t| (t.new_value, t.return_pct))
 }
 
@@ -1273,7 +1367,8 @@ pub fn run_backtest(
     let mut period_count = 0usize;
 
     for period in &periods {
-        let selection_date = first_trading_day_in_range(&calendar, period.start_date, period.end_date);
+        let selection_date =
+            first_trading_day_in_range(&calendar, period.start_date, period.end_date);
         let end_date = last_trading_day_in_range(&calendar, period.start_date, period.end_date);
 
         let filtered = filter_universe(universe, &filter, selection_date, all_data);
@@ -1320,7 +1415,8 @@ pub fn run_backtest(
 
             let entry_idx = get_entry_day(config.entry, &period_bars);
 
-            if let Some((new_value, _)) = execute_trade(&period_bars, entry_idx, capital_per_stock) {
+            if let Some((new_value, _)) = execute_trade(&period_bars, entry_idx, capital_per_stock)
+            {
                 period_end_value += new_value;
                 period_trades += 1;
             } else {
@@ -1375,7 +1471,8 @@ pub fn run_detailed_backtest(
     let mut trade_logs: Vec<TradeLog> = Vec::new();
 
     for period in &periods {
-        let selection_date = first_trading_day_in_range(&calendar, period.start_date, period.end_date);
+        let selection_date =
+            first_trading_day_in_range(&calendar, period.start_date, period.end_date);
         let end_date = last_trading_day_in_range(&calendar, period.start_date, period.end_date);
 
         let filtered = filter_universe(universe, &filter, selection_date, all_data);
@@ -1620,23 +1717,102 @@ mod tests {
     #[test]
     fn test_selection_method_all_variants() {
         let all = SelectionMethod::all();
-        assert_eq!(all.len(), 6);
+        assert_eq!(all.len(), 7);
         assert!(all.iter().any(|m| matches!(m, SelectionMethod::Momentum)));
-        assert!(all.iter().any(|m| matches!(m, SelectionMethod::VolumeBreakout)));
-        assert!(all.iter().any(|m| matches!(m, SelectionMethod::ForeignFlow(_))));
+        assert!(all
+            .iter()
+            .any(|m| matches!(m, SelectionMethod::VolumeBreakout)));
+        assert!(all
+            .iter()
+            .any(|m| matches!(m, SelectionMethod::ForeignFlow(_))));
         assert!(all.iter().any(|m| matches!(m, SelectionMethod::Random)));
-        assert!(all.iter().any(|m| matches!(m, SelectionMethod::MeanReversion { .. })));
-        assert!(all.iter().any(|m| matches!(m, SelectionMethod::LowVolatility { .. })));
+        assert!(all
+            .iter()
+            .any(|m| matches!(m, SelectionMethod::MeanReversion { .. })));
+        assert!(all
+            .iter()
+            .any(|m| matches!(m, SelectionMethod::RelativeStrength { .. })));
+        assert!(all
+            .iter()
+            .any(|m| matches!(m, SelectionMethod::LowVolatility { .. })));
     }
 
     #[test]
     fn test_selection_method_korean_names() {
         assert_eq!(SelectionMethod::Momentum.korean_name(), "모멘텀");
         assert_eq!(SelectionMethod::VolumeBreakout.korean_name(), "거래량 돌파");
-        assert_eq!(SelectionMethod::ForeignFlow(ForeignFlowParams::default()).korean_name(), "외국인 수급");
+        assert_eq!(
+            SelectionMethod::ForeignFlow(ForeignFlowParams::default()).korean_name(),
+            "외국인 수급"
+        );
         assert_eq!(SelectionMethod::Random.korean_name(), "랜덤");
-        assert_eq!(SelectionMethod::MeanReversion { lookback: 20 }.korean_name(), "평균회귀");
-        assert_eq!(SelectionMethod::LowVolatility { lookback: 20 }.korean_name(), "저변동성");
+        assert_eq!(
+            SelectionMethod::MeanReversion { lookback: 20 }.korean_name(),
+            "평균회귀"
+        );
+        assert_eq!(
+            SelectionMethod::RelativeStrength { lookback: 20 }.korean_name(),
+            "상대강도"
+        );
+        assert_eq!(
+            SelectionMethod::LowVolatility { lookback: 20 }.korean_name(),
+            "저변동성"
+        );
+    }
+
+    #[test]
+    fn test_selection_method_relative_strength_name() {
+        let method = SelectionMethod::RelativeStrength { lookback: 20 };
+        assert_eq!(method.name(), "RelativeStrength");
+    }
+
+    #[test]
+    fn test_relative_strength_serialization() {
+        let method = SelectionMethod::RelativeStrength { lookback: 20 };
+        let json = serde_json::to_string(&method).unwrap();
+        assert!(json.contains("\"type\":\"relative_strength\""));
+
+        let deserialized: SelectionMethod = serde_json::from_str(&json).unwrap();
+        assert_eq!(deserialized, method);
+    }
+
+    #[test]
+    fn test_select_stock_with_signal_relative_strength() {
+        let mut all_data = HashMap::new();
+
+        let winner: Vec<OHLCV> = (0..25)
+            .map(|i| OHLCV::new(20250101 + i, 1000, 1010, 990, 1000 + i as i64 * 10, 1000))
+            .collect();
+        all_data.insert("WINNER".to_string(), winner);
+
+        let neutral: Vec<OHLCV> = (0..25)
+            .map(|i| OHLCV::new(20250101 + i, 1000, 1010, 990, 1000 + i as i64 * 3, 1000))
+            .collect();
+        all_data.insert("NEUTRAL".to_string(), neutral);
+
+        let loser: Vec<OHLCV> = (0..25)
+            .map(|i| OHLCV::new(20250101 + i, 1000, 1010, 990, 1000 - i as i64 * 3, 1000))
+            .collect();
+        all_data.insert("LOSER".to_string(), loser);
+
+        let universe = vec![
+            "WINNER".to_string(),
+            "NEUTRAL".to_string(),
+            "LOSER".to_string(),
+        ];
+
+        let selected = select_stock_with_signal(
+            SelectionMethod::RelativeStrength { lookback: 20 },
+            &universe,
+            20250130,
+            20,
+            &all_data,
+        );
+
+        assert!(selected.is_some());
+        let (symbol, score) = selected.unwrap();
+        assert_eq!(symbol, "WINNER");
+        assert!(score > 0.0);
     }
 
     #[test]
@@ -1918,13 +2094,7 @@ mod tests {
 
         let filter = StockFilter::aggressive().with_min_listing_months(12);
 
-        let result = filter_universe_extended(
-            &universe,
-            &filter,
-            20250201,
-            &all_data,
-            None,
-        );
+        let result = filter_universe_extended(&universe, &filter, 20250201, &all_data, None);
 
         assert_eq!(result.len(), 1);
         assert!(result.contains(&"OLD".to_string()));
@@ -1945,13 +2115,7 @@ mod tests {
 
         let filter = StockFilter::aggressive();
 
-        let result = filter_universe_extended(
-            &universe,
-            &filter,
-            20250101,
-            &all_data,
-            None,
-        );
+        let result = filter_universe_extended(&universe, &filter, 20250101, &all_data, None);
 
         assert_eq!(result.len(), 2);
     }
@@ -1983,13 +2147,7 @@ mod tests {
 
         let filter = StockFilter::aggressive().with_min_listing_months(12);
 
-        let result = filter_universe_extended(
-            &universe,
-            &filter,
-            20250201,
-            &all_data,
-            None,
-        );
+        let result = filter_universe_extended(&universe, &filter, 20250201, &all_data, None);
 
         assert!(result.contains(&"OLD_HIGH".to_string()));
         assert!(!result.contains(&"NEW_HIGH".to_string()));

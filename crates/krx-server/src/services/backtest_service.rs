@@ -16,6 +16,7 @@ use krx_backtest_core::strategy::{
     get_entry_day, execute_trade_detailed, TradeLog, BacktestResult,
     score_mean_reversion, score_low_volatility,
     DEFAULT_MEAN_REVERSION_LOOKBACK, DEFAULT_LOW_VOLATILITY_LOOKBACK,
+    DEFAULT_RELATIVE_STRENGTH_LOOKBACK,
 };
 use krx_market::calendar::KrxCalendar;
 
@@ -355,12 +356,15 @@ impl BacktestService {
             "mean_reversion" | "meanreversion" => Ok(SelectionMethod::MeanReversion { 
                 lookback: DEFAULT_MEAN_REVERSION_LOOKBACK 
             }),
+            "relative_strength" | "relativestrength" => Ok(SelectionMethod::RelativeStrength {
+                lookback: DEFAULT_RELATIVE_STRENGTH_LOOKBACK,
+            }),
             "low_volatility" | "lowvolatility" => Ok(SelectionMethod::LowVolatility { 
                 lookback: DEFAULT_LOW_VOLATILITY_LOOKBACK 
             }),
             _ => Err(format!(
                 "Unknown selection method: '{}'. Valid methods are: momentum, volume_breakout (or volume, volumebreakout), \
-                foreign_flow (or foreignflow), random, mean_reversion (or meanreversion), low_volatility (or lowvolatility)",
+                foreign_flow (or foreignflow), random, mean_reversion (or meanreversion), relative_strength (or relativestrength), low_volatility (or lowvolatility)",
                 method
             )),
         }
@@ -480,6 +484,36 @@ impl BacktestService {
                         let range = max - min;
                         
                         for (symbol, raw_score) in all_scores {
+                            let normalized = if range > 0.0 {
+                                ((raw_score - min) / range) * 100.0
+                            } else {
+                                50.0
+                            };
+                            scores.insert(symbol, normalized);
+                        }
+                    }
+                }
+                "relative_strength" | "relativestrength" => {
+                    let momentum_scores: Vec<(String, f64)> = candidates
+                        .iter()
+                        .filter_map(|symbol| {
+                            let hist = get_historical_data(all_data, symbol, selection_date);
+                            calculate_momentum(&hist, lookback_days).map(|score| (symbol.clone(), score))
+                        })
+                        .collect();
+
+                    if !momentum_scores.is_empty() {
+                        let benchmark = momentum_scores.iter().map(|(_, s)| *s).sum::<f64>() / momentum_scores.len() as f64;
+                        let rs_scores: Vec<(String, f64)> = momentum_scores
+                            .into_iter()
+                            .map(|(symbol, momentum)| (symbol, momentum - benchmark))
+                            .collect();
+
+                        let min = rs_scores.iter().map(|(_, s)| *s).fold(f64::INFINITY, f64::min);
+                        let max = rs_scores.iter().map(|(_, s)| *s).fold(f64::NEG_INFINITY, f64::max);
+                        let range = max - min;
+
+                        for (symbol, raw_score) in rs_scores {
                             let normalized = if range > 0.0 {
                                 ((raw_score - min) / range) * 100.0
                             } else {
@@ -893,6 +927,8 @@ mod tests {
         assert!(service.string_to_selection_method("random").is_ok());
         assert!(service.string_to_selection_method("mean_reversion").is_ok());
         assert!(service.string_to_selection_method("meanreversion").is_ok());
+        assert!(service.string_to_selection_method("relative_strength").is_ok());
+        assert!(service.string_to_selection_method("relativestrength").is_ok());
         assert!(service.string_to_selection_method("low_volatility").is_ok());
         assert!(service.string_to_selection_method("lowvolatility").is_ok());
     }

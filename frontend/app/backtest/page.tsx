@@ -15,7 +15,7 @@ import {
 const MARKETS = ['kospi', 'kosdaq', 'all'] as const;
 const FILTER_PRESETS = ['conservative', 'moderate', 'aggressive'] as const;
 const ROTATIONS = ['weekly', 'monthly'] as const;
-const SELECTIONS = ['momentum', 'volume_breakout', 'mean_reversion', 'low_volatility'] as const;
+const SELECTIONS = ['momentum', 'volume_breakout', 'mean_reversion', 'relative_strength', 'low_volatility'] as const;
 const ENTRIES = ['day1', 'gapdown'] as const;
 
 export default function BacktestPage() {

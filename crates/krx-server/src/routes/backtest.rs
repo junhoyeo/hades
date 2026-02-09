@@ -156,6 +156,7 @@ impl SelectionConfig {
             "foreign_flow", "foreignflow",
             "random",
             "mean_reversion", "meanreversion",
+            "relative_strength", "relativestrength",
             "low_volatility", "lowvolatility",
         ];
         
@@ -838,11 +839,17 @@ mod tests {
         };
         assert!(low_vol_config.is_valid());
 
+        // Test relative_strength as single method
+        let relative_strength_config = SelectionConfig::Single {
+            method: "relative_strength".to_string(),
+        };
+        assert!(relative_strength_config.is_valid());
+
         // Test ensemble with new methods
         let ensemble_with_new_methods = SelectionConfig::Ensemble {
             methods: vec![
                 EnsembleMethodConfig::new("mean_reversion", 0.4),
-                EnsembleMethodConfig::new("low_volatility", 0.3),
+                EnsembleMethodConfig::new("relative_strength", 0.3),
                 EnsembleMethodConfig::new("momentum", 0.3),
             ],
         };
@@ -913,7 +920,7 @@ mod tests {
                 "type": "ensemble",
                 "methods": [
                     {"method": "mean_reversion", "weight": 0.4},
-                    {"method": "low_volatility", "weight": 0.3},
+                    {"method": "relative_strength", "weight": 0.3},
                     {"method": "momentum", "weight": 0.3}
                 ]
             }
@@ -925,7 +932,7 @@ mod tests {
         let config = req.selection_config.unwrap();
         assert!(config.is_valid());
         assert!(config.is_ensemble());
-        assert_eq!(config.method_names(), vec!["mean_reversion", "low_volatility", "momentum"]);
+        assert_eq!(config.method_names(), vec!["mean_reversion", "relative_strength", "momentum"]);
     }
     
     #[test]
