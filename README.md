@@ -2,6 +2,18 @@
 
 AI-friendly CLI for Korean stock (KOSPI/KOSDAQ) data and backtesting. Outputs machine-readable JSON by default.
 
+## Web Dashboard
+
+```bash
+# Terminal 1: Start backend API server
+cargo run -p krx-server  # Runs on port 3001
+
+# Terminal 2: Start frontend
+cd frontend && npm run dev  # Runs on port 3000
+```
+
+Open http://localhost:3000 for the dashboard with stock search, charts, and backtest UI.
+
 ## Installation
 
 ```bash
