@@ -11,6 +11,7 @@ pub mod metrics;
 pub mod portfolio;
 pub mod ranking;
 pub mod research;
+pub mod signal_backtest;
 pub mod strategy;
 pub mod vectorized;
 
@@ -26,6 +27,10 @@ pub use metrics::{
 };
 pub use portfolio::{KrwPortfolio, Position};
 pub use ranking::{bottom_k_indices, fractional_rank_descending, top_k_indices};
+pub use signal_backtest::{
+    ClosedTrade, EntryTiming, EquityPoint, SignalBacktestConfig, SignalBacktestResult, SignalEntry,
+    run_signal_backtest,
+};
 pub use vectorized::{
     VectorizedBacktestResult, run_parallel_vectorized_backtests,
     run_sequential_vectorized_backtests, run_vectorized_backtest,

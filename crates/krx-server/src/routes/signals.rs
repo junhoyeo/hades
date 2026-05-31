@@ -1,0 +1,286 @@
+//! Signal-driven backtest + data-coverage endpoints.
+//!
+//! These power the external "chat-driven backtest" integration: an upstream service
+//! (e.g. a research pipeline) posts a list of (date, symbol) entry signals plus exit
+//! rules, and this server simulates the portfolio against its local OHLCV.
+//!
+//! # Auth
+//!
+//! When the `HADES_API_TOKEN` env var is set, both routes require
+//! `Authorization: Bearer <token>`. When unset (local dev), auth is skipped.
+
+use std::collections::HashMap;
+
+use axum::{
+    Json, Router,
+    extract::State,
+    http::HeaderMap,
+    routing::{get, post},
+};
+use krx_backtest_core::{
+    EntryTiming, SignalBacktestConfig, SignalBacktestResult, SignalEntry, run_signal_backtest,
+};
+use krx_data::{DataProvider, OHLCV, Symbol};
+use serde::{Deserialize, Serialize};
+
+use crate::{error::AppError, state::AppState};
+
+/// KODEX200 ETF — default benchmark proxy (tradeable, stable history).
+const DEFAULT_BENCHMARK: &str = "069500";
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/backtest/signals", post(backtest_signals))
+        .route("/api/data/coverage", get(data_coverage))
+}
+
+// ---------------------------------------------------------------------------
+// Auth
+// ---------------------------------------------------------------------------
+
+fn check_auth(headers: &HeaderMap) -> Result<(), AppError> {
+    let Ok(expected) = std::env::var("HADES_API_TOKEN") else {
+        return Ok(()); // no token configured -> open (dev)
+    };
+    if expected.is_empty() {
+        return Ok(());
+    }
+    let provided = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or("");
+    if provided == expected {
+        Ok(())
+    } else {
+        Err(AppError::bad_request("unauthorized"))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// /api/backtest/signals
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+pub struct SignalEntryInput {
+    /// Signal date as YYYYMMDD integer.
+    pub date: i32,
+    /// 6-char stock symbol.
+    pub symbol: String,
+    #[serde(default)]
+    pub weight: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SignalBacktestRequest {
+    pub entries: Vec<SignalEntryInput>,
+    #[serde(default = "default_hold_days")]
+    pub hold_days: i32,
+    #[serde(default)]
+    pub stop_loss_pct: Option<f64>,
+    #[serde(default)]
+    pub take_profit_pct: Option<f64>,
+    #[serde(default)]
+    pub entry_timing: EntryTiming,
+    #[serde(default = "default_capital")]
+    pub initial_capital: i64,
+    #[serde(default = "default_max_positions")]
+    pub max_positions: usize,
+    #[serde(default)]
+    pub slippage_bps: f64,
+    #[serde(default = "default_commission_bps")]
+    pub commission_bps: f64,
+    #[serde(default = "default_sell_tax_bps")]
+    pub sell_tax_bps: f64,
+    /// Benchmark symbol; defaults to KODEX200 (069500).
+    #[serde(default)]
+    pub benchmark: Option<String>,
+}
+
+fn default_hold_days() -> i32 {
+    20
+}
+fn default_capital() -> i64 {
+    100_000_000
+}
+fn default_max_positions() -> usize {
+    10
+}
+fn default_commission_bps() -> f64 {
+    1.5
+}
+fn default_sell_tax_bps() -> f64 {
+    18.0
+}
+
+async fn backtest_signals(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<SignalBacktestRequest>,
+) -> Result<Json<SignalBacktestResult>, AppError> {
+    check_auth(&headers)?;
+
+    if req.entries.is_empty() {
+        return Err(AppError::bad_request("entries must not be empty"));
+    }
+    if req.hold_days <= 0 || req.max_positions == 0 || req.initial_capital <= 0 {
+        return Err(AppError::bad_request(
+            "hold_days, max_positions, initial_capital must be positive",
+        ));
+    }
+    // Cap to protect the VM from pathological requests.
+    if req.entries.len() > 20_000 {
+        return Err(AppError::bad_request("too many entries (max 20000)"));
+    }
+
+    let benchmark_sym = req
+        .benchmark
+        .clone()
+        .unwrap_or_else(|| DEFAULT_BENCHMARK.to_string());
+
+    // Distinct symbols to load: entry symbols + benchmark.
+    let mut symbols: Vec<String> = req
+        .entries
+        .iter()
+        .map(|e| e.symbol.clone())
+        .collect::<std::collections::HashSet<_>>()
+        .into_iter()
+        .collect();
+    if !symbols.contains(&benchmark_sym) {
+        symbols.push(benchmark_sym.clone());
+    }
+
+    let min_date = req.entries.iter().map(|e| e.date).min().unwrap_or(20000101);
+
+    // Load OHLCV for every symbol.
+    let mut prices: HashMap<String, Vec<OHLCV>> = HashMap::new();
+    {
+        let mut provider = state.data_provider.write().await;
+        for sym_str in &symbols {
+            if sym_str.len() != 6 || !sym_str.chars().all(|c| c.is_ascii_alphanumeric()) {
+                continue;
+            }
+            let sym = Symbol::new(sym_str.as_str());
+            if !provider.is_cached(&sym) && provider.load_symbol(&sym).await.is_err() {
+                continue; // delisted / unknown -> simply absent (engine warns)
+            }
+            if let Ok(bars) = provider.get_ohlcv(&sym, min_date, 20_991_231).await {
+                let valid: Vec<OHLCV> = bars.into_iter().filter(|b| b.is_valid()).collect();
+                if !valid.is_empty() {
+                    prices.insert(sym_str.clone(), valid);
+                }
+            }
+        }
+    }
+
+    // Master trading calendar: prefer the benchmark's dates, else union of all.
+    let calendar: Vec<i32> = match prices.get(&benchmark_sym) {
+        Some(b) => b.iter().map(|x| x.date).collect(),
+        None => {
+            let mut set: std::collections::BTreeSet<i32> = std::collections::BTreeSet::new();
+            for bars in prices.values() {
+                for b in bars {
+                    set.insert(b.date);
+                }
+            }
+            set.into_iter().collect()
+        }
+    };
+
+    let entries: Vec<SignalEntry> = req
+        .entries
+        .iter()
+        .map(|e| SignalEntry {
+            date: e.date,
+            asset: e.symbol.clone(),
+            weight: e.weight.unwrap_or(1.0),
+        })
+        .collect();
+
+    let cfg = SignalBacktestConfig {
+        hold_days: req.hold_days,
+        stop_loss_pct: req.stop_loss_pct,
+        take_profit_pct: req.take_profit_pct,
+        entry_timing: req.entry_timing,
+        initial_capital: req.initial_capital,
+        max_positions: req.max_positions,
+        slippage_bps: req.slippage_bps,
+        commission_bps: req.commission_bps,
+        sell_tax_bps: req.sell_tax_bps,
+    };
+
+    let benchmark_bars = prices.get(&benchmark_sym).map(|v| v.as_slice());
+    let result = run_signal_backtest(&entries, &prices, &calendar, benchmark_bars, &cfg);
+    Ok(Json(result))
+}
+
+// ---------------------------------------------------------------------------
+// /api/data/coverage
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+pub struct CoverageResponse {
+    pub symbol_count: usize,
+    pub benchmark: String,
+    pub benchmark_first_date: Option<i32>,
+    pub benchmark_last_date: Option<i32>,
+    pub default_commission_bps: f64,
+    pub default_sell_tax_bps: f64,
+}
+
+async fn data_coverage(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<CoverageResponse>, AppError> {
+    check_auth(&headers)?;
+
+    let (first, last) = {
+        let mut provider = state.data_provider.write().await;
+        let sym = Symbol::new(DEFAULT_BENCHMARK);
+        if !provider.is_cached(&sym) {
+            let _ = provider.load_symbol(&sym).await;
+        }
+        match provider.get_ohlcv(&sym, 19900101, 20_991_231).await {
+            Ok(bars) if !bars.is_empty() => (
+                Some(bars.first().unwrap().date),
+                Some(bars.last().unwrap().date),
+            ),
+            _ => (None, None),
+        }
+    };
+
+    Ok(Json(CoverageResponse {
+        symbol_count: state.stock_count(),
+        benchmark: DEFAULT_BENCHMARK.to_string(),
+        benchmark_first_date: first,
+        benchmark_last_date: last,
+        default_commission_bps: default_commission_bps(),
+        default_sell_tax_bps: default_sell_tax_bps(),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_request_defaults() {
+        let req: SignalBacktestRequest =
+            serde_json::from_str(r#"{"entries":[{"date":20240102,"symbol":"005930"}]}"#).unwrap();
+        assert_eq!(req.hold_days, 20);
+        assert_eq!(req.max_positions, 10);
+        assert_eq!(req.initial_capital, 100_000_000);
+        assert_eq!(req.entry_timing, EntryTiming::NextOpen);
+        assert_eq!(req.entries[0].symbol, "005930");
+    }
+
+    #[test]
+    fn test_auth_open_when_unset() {
+        // Ensure no token is set for this assertion.
+        unsafe {
+            std::env::remove_var("HADES_API_TOKEN");
+        }
+        let headers = HeaderMap::new();
+        assert!(check_auth(&headers).is_ok());
+    }
+}
