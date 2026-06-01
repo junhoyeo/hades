@@ -14,11 +14,14 @@
 //!
 //! - **Entry timing**: a signal dated `D` enters on the *next* trading day after `D`
 //!   (no look-ahead), at that day's open or close ([`EntryTiming`]).
-//! - **Sizing**: fixed notional `initial_capital / max_positions` per position, equal weight.
+//! - **Sizing**: available cash split equally across remaining open slots — gains and
+//!   losses are reinvested, which is correct for sequential rebalancing as well as the
+//!   initial basket.
 //! - **One position per symbol**: a new signal for a symbol that already has an open
 //!   position is skipped (recorded in `warnings`).
 //! - **Exits** (checked the day *after* entry onward): intraday stop-loss / take-profit
-//!   against the daily low/high, otherwise time-based exit after `hold_days` at the close.
+//!   against the daily low/high; then a per-entry scheduled `exit_date` (rebalance) if
+//!   set, otherwise a time-based exit after `hold_days`, both at the close.
 //! - **Costs**: slippage (bps, both sides) + commission (bps, both sides) + sell tax
 //!   (bps, sell side only), folded into [`KrwPortfolio::execute_entry`] / `execute_exit`.
 //!
@@ -62,6 +65,12 @@ pub struct SignalEntry {
     /// Relative priority when capacity is constrained (higher fills first). Default `1.0`.
     #[serde(default = "default_weight")]
     pub weight: f64,
+    /// Optional scheduled exit date `YYYYMMDD`. When set, the position is closed on
+    /// the first trading day on/after this date (a "rebalance" exit), overriding
+    /// `hold_days`. Stop-loss / take-profit can still fire earlier. `None` falls back
+    /// to `hold_days`. This is what makes arbitrary, explicit rebalancing expressible.
+    #[serde(default)]
+    pub exit_date: Option<i32>,
 }
 
 fn default_commission_bps() -> f64 {
@@ -157,6 +166,7 @@ struct OpenPos {
     entry_cal_idx: usize,
     entry_price: i64,
     qty: i64,
+    forced_exit_ci: Option<usize>,
 }
 
 #[inline]
@@ -227,7 +237,7 @@ pub fn run_signal_backtest(
 
     // --- Resolve each signal to its execution calendar index ---------------
     // execution day = first calendar day strictly greater than the signal date.
-    let mut entries_by_calidx: HashMap<usize, Vec<(String, f64)>> = HashMap::new();
+    let mut entries_by_calidx: HashMap<usize, Vec<(String, f64, Option<usize>)>> = HashMap::new();
     for e in entries {
         if !prices.contains_key(&e.asset) {
             warnings.push(format!("no_price_data:{}", e.asset));
@@ -251,17 +261,27 @@ pub fn run_signal_backtest(
             warnings.push(format!("no_bar_on_exec_day:{}@{}", e.asset, exec_date));
             continue;
         }
-        entries_by_calidx
-            .entry(exec)
-            .or_default()
-            .push((e.asset.clone(), e.weight));
+        // Optional scheduled exit -> first calendar index on/after exit_date.
+        // Must be strictly after the execution day, else the position would close
+        // the same day it opens (handled by the entry_cal_idx < ci exit guard anyway).
+        let forced_exit_ci = e.exit_date.and_then(|xd| {
+            let p = calendar.partition_point(|&day| day < xd);
+            if p < calendar.len() {
+                Some(p.max(exec + 1))
+            } else {
+                None
+            }
+        });
+        entries_by_calidx.entry(exec).or_default().push((
+            e.asset.clone(),
+            e.weight,
+            forced_exit_ci,
+        ));
     }
     // higher weight fills first within a day
     for v in entries_by_calidx.values_mut() {
         v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     }
-
-    let capital_per_trade = cfg.initial_capital / cfg.max_positions as i64;
 
     // --- Simulation --------------------------------------------------------
     let mut portfolio = KrwPortfolio::new(cfg.initial_capital);
@@ -312,8 +332,18 @@ pub fn run_signal_backtest(
                     continue;
                 }
             }
-            if ci >= pos.entry_cal_idx + cfg.hold_days as usize {
-                to_exit.push((idx, bar.close, "hold"));
+            // Scheduled (rebalance) exit overrides hold_days; otherwise time-based.
+            match pos.forced_exit_ci {
+                Some(fci) => {
+                    if ci >= fci {
+                        to_exit.push((idx, bar.close, "rebal"));
+                    }
+                }
+                None => {
+                    if ci >= pos.entry_cal_idx + cfg.hold_days as usize {
+                        to_exit.push((idx, bar.close, "hold"));
+                    }
+                }
             }
         }
         for (idx, exit_price, reason) in to_exit {
@@ -331,7 +361,7 @@ pub fn run_signal_backtest(
 
         // 2) ENTRIES scheduled for today.
         if let Some(list) = entries_by_calidx.get(&ci) {
-            for (asset, _w) in list {
+            for (asset, _w, forced_exit_ci) in list {
                 if open.len() >= cfg.max_positions {
                     warnings.push(format!("capacity_full_skip:{}@{}", asset, d));
                     continue;
@@ -351,12 +381,16 @@ pub fn run_signal_backtest(
                 if entry_price <= 0 {
                     continue;
                 }
-                // Size off the effective buy price (incl. slippage) plus commission
-                // headroom so the order never exceeds the per-trade notional.
+                // Size off available cash split across the remaining open slots, so the
+                // order never exceeds cash AND gains/losses are reinvested (correct for
+                // sequential rebalancing, not just the initial basket). Effective buy
+                // price (incl. slippage) + commission headroom keeps it affordable.
+                let slots_left = cfg.max_positions.saturating_sub(open.len()).max(1);
+                let budget = portfolio.cash / slots_left as i64;
                 let unit_cost =
                     eff_buy(entry_price, cfg.slippage_bps) * (1.0 + cfg.commission_bps / 10_000.0);
                 let qty = if unit_cost > 0.0 {
-                    (capital_per_trade as f64 / unit_cost).floor() as i64
+                    (budget as f64 / unit_cost).floor() as i64
                 } else {
                     0
                 };
@@ -385,6 +419,7 @@ pub fn run_signal_backtest(
                         entry_cal_idx: ci,
                         entry_price,
                         qty,
+                        forced_exit_ci: *forced_exit_ci,
                     },
                 );
             }
@@ -655,6 +690,7 @@ mod tests {
             date: 20240101,
             asset: "005930".to_string(),
             weight: 1.0,
+            exit_date: None,
         }];
         let res = run_signal_backtest(&entries, &prices, &cal, None, &base_cfg());
         assert_eq!(res.num_trades, 1);
@@ -687,6 +723,7 @@ mod tests {
             date: 20240101,
             asset: "005930".to_string(),
             weight: 1.0,
+            exit_date: None,
         }];
         let res = run_signal_backtest(&entries, &prices, &dates.to_vec(), None, &cfg);
         assert_eq!(res.num_trades, 1);
@@ -701,6 +738,7 @@ mod tests {
             date: 20240101,
             asset: "005930".to_string(),
             weight: 1.0,
+            exit_date: None,
         }];
         let gross = run_signal_backtest(&entries, &prices, &cal, None, &base_cfg());
         let mut costly = base_cfg();
@@ -727,9 +765,59 @@ mod tests {
             date: 20240101,
             asset: "005930".to_string(),
             weight: 1.0,
+            exit_date: None,
         }];
         let res = run_signal_backtest(&entries, &prices, &cal, Some(&bench), &base_cfg());
         assert!(res.benchmark_return_pct.is_some());
         assert!(res.excess_return_pct.is_some());
+    }
+
+    #[test]
+    fn test_scheduled_exit_overrides_hold_days() {
+        // hold_days is huge, but exit_date forces a rebalance exit early.
+        let (prices, cal) = ramp_prices();
+        let mut cfg = base_cfg();
+        cfg.hold_days = 999;
+        // enter day1 (20240102 open), scheduled exit on 20240104 -> exit at that close.
+        let entries = vec![SignalEntry {
+            date: 20240101,
+            asset: "005930".to_string(),
+            weight: 1.0,
+            exit_date: Some(20240104),
+        }];
+        let res = run_signal_backtest(&entries, &prices, &cal, None, &cfg);
+        assert_eq!(res.num_trades, 1);
+        let t = &res.trades[0];
+        assert_eq!(t.exit_reason, "rebal");
+        assert_eq!(t.exit_date, 20240104);
+        assert_eq!(t.exit_price, 10_600); // close on 20240104
+    }
+
+    #[test]
+    fn test_rebalance_two_legs_sequential() {
+        // Hold A for the first half, then rebalance into A again (or B) for the second.
+        let (prices, cal) = ramp_prices();
+        let mut cfg = base_cfg();
+        cfg.hold_days = 999;
+        cfg.max_positions = 1; // one position at a time
+        let entries = vec![
+            SignalEntry {
+                date: 20240101,
+                asset: "005930".to_string(),
+                weight: 1.0,
+                exit_date: Some(20240104),
+            },
+            SignalEntry {
+                date: 20240104,
+                asset: "005930".to_string(),
+                weight: 1.0,
+                exit_date: None,
+            },
+        ];
+        let res = run_signal_backtest(&entries, &prices, &cal, None, &cfg);
+        // first leg exits (rebal) on 20240104, second leg re-enters and rides to EOD.
+        assert_eq!(res.num_trades, 2);
+        assert!(res.trades.iter().any(|t| t.exit_reason == "rebal"));
+        assert!(res.trades.iter().any(|t| t.exit_reason == "eod"));
     }
 }

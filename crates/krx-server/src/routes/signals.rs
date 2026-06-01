@@ -69,6 +69,9 @@ pub struct SignalEntryInput {
     pub symbol: String,
     #[serde(default)]
     pub weight: Option<f64>,
+    /// Optional scheduled exit date YYYYMMDD (rebalance); overrides hold_days.
+    #[serde(default)]
+    pub exit_date: Option<i32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -194,6 +197,7 @@ async fn backtest_signals(
             date: e.date,
             asset: e.symbol.clone(),
             weight: e.weight.unwrap_or(1.0),
+            exit_date: e.exit_date,
         })
         .collect();
 
