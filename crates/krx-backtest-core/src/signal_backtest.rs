@@ -198,6 +198,7 @@ pub fn run_signal_backtest(
     cfg: &SignalBacktestConfig,
 ) -> SignalBacktestResult {
     let mut warnings: Vec<String> = Vec::new();
+    let mut num_executed_entries: usize = 0;
     let num_entries_requested = entries.len();
 
     // --- Guard rails -------------------------------------------------------
@@ -472,12 +473,17 @@ pub fn run_signal_backtest(
         );
     }
 
+    // reflect forced liquidation in final equity point/metrics
+    if let Some(last_point) = equity_curve.last_mut() {
+        last_point.value = portfolio.cash;
+    }
+
     // --- Metrics -----------------------------------------------------------
     let equity_f64: Vec<f64> = equity_curve.iter().map(|p| p.value as f64).collect();
     let final_value = equity_curve
         .last()
         .map(|p| p.value)
-        .unwrap_or(cfg.initial_capital);
+        .unwrap_or(portfolio.cash);
     let total_return_pct =
         (final_value - cfg.initial_capital) as f64 / cfg.initial_capital as f64 * 100.0;
 
@@ -520,10 +526,7 @@ pub fn run_signal_backtest(
     });
     let excess_return_pct = benchmark_return_pct.map(|b| total_return_pct - b);
 
-    // count skipped = requested - distinct entries that produced a trade is fuzzy;
-    // report executed entries vs requested.
-    let executed = entries_by_calidx.values().map(|v| v.len()).sum::<usize>();
-    let num_skipped = num_entries_requested.saturating_sub(executed);
+    let num_skipped = num_entries_requested.saturating_sub(num_executed_entries);
 
     SignalBacktestResult {
         initial_capital: cfg.initial_capital,

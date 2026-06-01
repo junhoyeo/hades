@@ -53,7 +53,7 @@ fn check_auth(headers: &HeaderMap) -> Result<(), AppError> {
     if provided == expected {
         Ok(())
     } else {
-        Err(AppError::bad_request("unauthorized"))
+        Err(AppError::unauthorized("unauthorized"))
     }
 }
 
@@ -116,13 +116,12 @@ fn default_sell_tax_bps() -> f64 {
     18.0
 }
 
-async fn backtest_signals(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(req): Json<SignalBacktestRequest>,
-) -> Result<Json<SignalBacktestResult>, AppError> {
-    check_auth(&headers)?;
 
+fn is_valid_symbol(sym: &str) -> bool {
+    sym.len() == 6 && sym.chars().all(|c| c.is_ascii_digit())
+}
+
+fn validate_request(req: &SignalBacktestRequest) -> Result<(), AppError> {
     if req.entries.is_empty() {
         return Err(AppError::bad_request("entries must not be empty"));
     }
@@ -131,10 +130,42 @@ async fn backtest_signals(
             "hold_days, max_positions, initial_capital must be positive",
         ));
     }
-    // Cap to protect the VM from pathological requests.
     if req.entries.len() > 20_000 {
         return Err(AppError::bad_request("too many entries (max 20000)"));
     }
+
+    if req.slippage_bps < 0.0 || req.commission_bps < 0.0 || req.sell_tax_bps < 0.0 {
+        return Err(AppError::bad_request("slippage_bps, commission_bps, sell_tax_bps must be >= 0"));
+    }
+
+    if let Some(v) = req.stop_loss_pct
+        && !(0.0..100.0).contains(&v)
+    {
+        return Err(AppError::bad_request("stop_loss_pct must be in [0, 100)"));
+    }
+    if let Some(v) = req.take_profit_pct
+        && v <= 0.0
+    {
+        return Err(AppError::bad_request("take_profit_pct must be > 0"));
+    }
+
+    for e in &req.entries {
+        if !is_valid_symbol(&e.symbol) {
+            return Err(AppError::bad_request("symbol must be a 6-digit KRX code"));
+        }
+    }
+
+    Ok(())
+}
+
+async fn backtest_signals(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<SignalBacktestRequest>,
+) -> Result<Json<SignalBacktestResult>, AppError> {
+    check_auth(&headers)?;
+
+    validate_request(&req)?;
 
     let benchmark_sym = req
         .benchmark
@@ -160,7 +191,7 @@ async fn backtest_signals(
     {
         let mut provider = state.data_provider.write().await;
         for sym_str in &symbols {
-            if sym_str.len() != 6 || !sym_str.chars().all(|c| c.is_ascii_alphanumeric()) {
+            if !is_valid_symbol(sym_str) {
                 continue;
             }
             let sym = Symbol::new(sym_str.as_str());
@@ -276,6 +307,18 @@ mod tests {
         assert_eq!(req.initial_capital, 100_000_000);
         assert_eq!(req.entry_timing, EntryTiming::NextOpen);
         assert_eq!(req.entries[0].symbol, "005930");
+    }
+
+    #[test]
+    fn test_validate_rejects_invalid_symbol() {
+        let req: SignalBacktestRequest = serde_json::from_str(r#"{"entries":[{"date":20240102,"symbol":"ABC123"}]}"#).unwrap();
+        assert!(validate_request(&req).is_err());
+    }
+
+    #[test]
+    fn test_validate_rejects_negative_costs() {
+        let req: SignalBacktestRequest = serde_json::from_str(r#"{"entries":[{"date":20240102,"symbol":"005930"}],"slippage_bps":-1}"#).unwrap();
+        assert!(validate_request(&req).is_err());
     }
 
     #[test]
