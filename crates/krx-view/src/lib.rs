@@ -14,6 +14,8 @@
 //! appear on the dates they were listed and vanish afterwards).
 
 mod parquet_view;
+pub mod calendar;
+pub mod series;
 
 pub use parquet_view::ParquetMarketView;
 

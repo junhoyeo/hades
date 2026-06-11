@@ -1752,7 +1752,12 @@ dependencies = [
 name = "krx-signals"
 version = "0.1.0"
 dependencies = [
+ "arrow",
  "krx-view",
+ "parquet",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

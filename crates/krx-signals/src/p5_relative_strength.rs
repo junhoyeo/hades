@@ -21,13 +21,14 @@ pub fn market_return(view: &dyn MarketView, lookback: usize) -> Option<f64> {
     let s1 = view.snapshot(last).ok()?;
     let (mut w_then, mut w_now) = (0f64, 0f64);
     for (sym, r1) in s1 {
-        if let Some(r0) = s0.get(sym) {
-            if r0.close > 0 && r0.shares > 0 {
-                // weight by THEN-mcap; use share-adjusted closes implicitly by
-                // valuing the same then-shares at both closes
-                w_then += (r0.shares as f64) * (r0.close as f64);
-                w_now += (r0.shares as f64) * (r1.close as f64);
-            }
+        if let Some(r0) = s0.get(sym)
+            && r0.close > 0
+            && r0.shares > 0
+        {
+            // weight by THEN-mcap; use share-adjusted closes implicitly by
+            // valuing the same then-shares at both closes
+            w_then += (r0.shares as f64) * (r0.close as f64);
+            w_now += (r0.shares as f64) * (r1.close as f64);
         }
     }
     (w_then > 0.0).then(|| w_now / w_then - 1.0)
