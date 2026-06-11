@@ -1749,6 +1749,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "krx-signals"
+version = "0.1.0"
+dependencies = [
+ "krx-view",
+]
+
+[[package]]
+name = "krx-view"
+version = "0.1.0"
+dependencies = [
+ "arrow",
+ "parquet",
+ "tempfile",
+ "thiserror 2.0.17",
+]
+
+[[package]]
 name = "krx-viz"
 version = "0.1.0"
 dependencies = [

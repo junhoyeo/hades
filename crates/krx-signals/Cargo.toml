@@ -1,0 +1,7 @@
+[package]
+name = "krx-signals"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+krx-view = { path = "../krx-view" }
