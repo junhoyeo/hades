@@ -33,3 +33,5 @@ data/backtest.db-wal
 # Vendored/regenerable PIT datasets (rebuild: trading-bot/packages/ingest/backfill_universe.py)
 data/marcap/
 data/universe/
+data/calendar/
+data/overseas/
