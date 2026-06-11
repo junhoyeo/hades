@@ -21,11 +21,15 @@ pub struct P10Config {
     pub mcap_top_n: usize,
     /// Maximum bars of history to search for the prior all-time high (default 750 ≈ 3 years).
     pub lookback_days: usize,
+    /// Minimum bars of history required before "window ATH" is meaningful
+    /// (default 250 ≈ 1 year). Data-window artifact guard: with a 2023-01
+    /// data start, early anchors would otherwise mint trivial "ATHs".
+    pub min_history: usize,
 }
 
 impl Default for P10Config {
     fn default() -> Self {
-        Self { mcap_top_n: 30, lookback_days: 750 }
+        Self { mcap_top_n: 30, lookback_days: 750, min_history: 250 }
     }
 }
 
@@ -60,7 +64,7 @@ pub fn ath_gaps(view: &dyn MarketView, cfg: &P10Config) -> Vec<AthGap> {
 
     for (symbol, _) in by_mcap {
         let bars = view.bars(symbol, cfg.lookback_days + 1);
-        if bars.len() < 2 {
+        if bars.len() < cfg.min_history.max(2) {
             continue;
         }
 
@@ -138,7 +142,7 @@ mod tests {
         let view = gap_view(105, 102, true);
         let hits = ath_gaps(
             &view,
-            &P10Config { mcap_top_n: 30, lookback_days: 750 },
+            &P10Config { mcap_top_n: 30, lookback_days: 750, min_history: 2 },
         );
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].symbol, "S");
@@ -151,7 +155,7 @@ mod tests {
         let view = gap_view(98, 102, true);
         let hits = ath_gaps(
             &view,
-            &P10Config { mcap_top_n: 30, lookback_days: 750 },
+            &P10Config { mcap_top_n: 30, lookback_days: 750, min_history: 2 },
         );
         assert!(hits.is_empty(), "faded gap should not fire");
     }
@@ -162,12 +166,12 @@ mod tests {
         let view = gap_view(105, 102, false);
         let hits = ath_gaps(
             &view,
-            &P10Config { mcap_top_n: 1, lookback_days: 750 },
+            &P10Config { mcap_top_n: 1, lookback_days: 750, min_history: 2 },
         );
         // top-1 is the small cap, but let's use top_n=0 to force empty
         let hits0 = ath_gaps(
             &view,
-            &P10Config { mcap_top_n: 0, lookback_days: 750 },
+            &P10Config { mcap_top_n: 0, lookback_days: 750, min_history: 2 },
         );
         assert!(hits0.is_empty(), "top_n=0 should never fire");
         // With a single small-cap stock in view, it IS top-1 by default.
@@ -211,7 +215,7 @@ mod tests {
 
         let view = MemoryView::new(20260111, days);
         // top_n=1 → only BIG qualifies, SMALL is excluded.
-        let hits = ath_gaps(&view, &P10Config { mcap_top_n: 1, lookback_days: 750 });
+        let hits = ath_gaps(&view, &P10Config { mcap_top_n: 1, lookback_days: 750, min_history: 2 });
         assert!(hits.iter().all(|h| h.symbol != "SMALL"), "small-cap must not fire");
     }
 }

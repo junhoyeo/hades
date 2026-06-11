@@ -1761,6 +1761,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "krx-strategy"
+version = "0.1.0"
+dependencies = [
+ "krx-signals",
+ "krx-view",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "krx-study"
+version = "0.1.0"
+dependencies = [
+ "krx-signals",
+ "krx-view",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "krx-view"
 version = "0.1.0"
 dependencies = [
