@@ -155,6 +155,78 @@ impl MarketView for MemoryView {
     }
 }
 
+/// A view re-anchored at an EARLIER date, borrowing the parent's storage.
+///
+/// This is how historical sweeps stay cheap and PIT-safe: open one
+/// `ParquetMarketView` at the sweep's end date (snapshot cache shared),
+/// then derive a `Clamped` per scan date. Clamping later than the parent
+/// is a `FutureAccess` error — a sub-view can only narrow, never widen.
+pub struct Clamped<'a, V: MarketView + ?Sized> {
+    parent: &'a V,
+    as_of: Date,
+    /// parent trading days <= self.as_of (cached at construction)
+    days: Vec<Date>,
+}
+
+/// Re-anchor `parent` at `as_of` (must be <= parent.as_of()).
+pub fn clamp<V: MarketView + ?Sized>(parent: &V, as_of: Date) -> Result<Clamped<'_, V>, ViewError> {
+    if as_of > parent.as_of() {
+        return Err(ViewError::FutureAccess { requested: as_of, as_of: parent.as_of() });
+    }
+    let days: Vec<Date> = parent
+        .trading_days(usize::MAX)
+        .into_iter()
+        .filter(|d| *d <= as_of)
+        .collect();
+    if days.is_empty() {
+        return Err(ViewError::NoData(as_of));
+    }
+    Ok(Clamped { parent, as_of, days })
+}
+
+impl<V: MarketView + ?Sized> MarketView for Clamped<'_, V> {
+    fn as_of(&self) -> Date {
+        self.as_of
+    }
+
+    fn trading_days(&self, lookback: usize) -> Vec<Date> {
+        let n = self.days.len().saturating_sub(lookback);
+        self.days[n..].to_vec()
+    }
+
+    fn snapshot(&self, date: Date) -> Result<&BTreeMap<String, DayRow>, ViewError> {
+        if date > self.as_of {
+            return Err(ViewError::FutureAccess { requested: date, as_of: self.as_of });
+        }
+        self.parent.snapshot(date)
+    }
+
+    fn bars(&self, symbol: &str, lookback: usize) -> Vec<Bar> {
+        self.trading_days(lookback)
+            .into_iter()
+            .filter_map(|d| {
+                self.parent.snapshot(d).ok().and_then(|snap| snap.get(symbol)).map(|r| Bar {
+                    date: d,
+                    open: r.open,
+                    high: r.high,
+                    low: r.low,
+                    close: r.close,
+                    volume: r.volume,
+                    amount: r.amount,
+                })
+            })
+            .collect()
+    }
+
+    fn universe(&self) -> Vec<String> {
+        let Some(&last) = self.days.last() else { return Vec::new() };
+        match self.parent.snapshot(last) {
+            Ok(snap) => snap.keys().cloned().collect(),
+            Err(_) => Vec::new(),
+        }
+    }
+}
+
 /// Convenience constructor for tests.
 pub fn row(symbol: &str, close: i64, change_ratio: f64, amount: i64, market_cap: i64) -> DayRow {
     DayRow {
@@ -216,5 +288,18 @@ mod tests {
         let v = view_with_future();
         assert_eq!(v.trading_days(100), vec![20260101, 20260102, 20260105]);
         assert_eq!(v.trading_days(2), vec![20260102, 20260105]);
+    }
+
+    #[test]
+    fn clamp_narrows_and_never_widens() {
+        let v = view_with_future(); // anchored 20260105
+        let sub = clamp(&v, 20260102).unwrap();
+        assert_eq!(sub.as_of(), 20260102);
+        assert_eq!(sub.trading_days(10), vec![20260101, 20260102]);
+        let bars = sub.bars("000001", 10);
+        assert_eq!(bars.last().unwrap().close, 110); // not 120, not 999
+        assert!(matches!(sub.snapshot(20260105), Err(ViewError::FutureAccess { .. })));
+        // widening past the parent anchor is a PIT violation
+        assert!(matches!(clamp(&v, 20260106), Err(ViewError::FutureAccess { .. })));
     }
 }
