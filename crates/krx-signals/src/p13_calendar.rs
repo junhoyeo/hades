@@ -9,10 +9,11 @@
 //! module doc for the justification): the schedule was public knowledge before
 //! `as_of`, so it is safe and correct to show upcoming events.
 
+use serde::{Deserialize, Serialize};
 use krx_view::calendar::CalendarView;
 
 /// Configuration for P13.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct P13Config {
     /// Calendar days after as_of to look ahead (default 5).
     pub horizon_days: i32,
@@ -35,7 +36,7 @@ impl Default for P13Config {
 }
 
 /// An upcoming risk event.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RiskWindow {
     pub date: i32,
     pub kind: String,
