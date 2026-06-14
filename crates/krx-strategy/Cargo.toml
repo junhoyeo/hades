@@ -11,6 +11,10 @@ path = "src/bin/backtest.rs"
 name = "replay"
 path = "src/bin/replay.rs"
 
+[[bin]]
+name = "agent-backtest"
+path = "src/bin/agent-backtest.rs"
+
 [dependencies]
 krx-view = { path = "../krx-view" }
 krx-signals = { path = "../krx-signals" }

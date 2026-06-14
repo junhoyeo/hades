@@ -10,6 +10,7 @@ pub mod types;
 pub mod decide;
 pub mod backtest;
 pub mod replay;
+pub mod agent_backtest;
 
 pub use types::*;
 pub use decide::decide;

@@ -125,11 +125,11 @@ fn execute_day(
     equity_before: i64,
 ) {
     execute_exits(portfolio, actions, entry_snap, trades, exec_date, equity_before);
-    execute_entries(portfolio, candidates, entry_snap, trades, exec_date, equity_before, false);
+    execute_entries(portfolio, candidates, entry_snap, trades, exec_date, equity_before, false, false);
 }
 
 /// Exit / reduce / cut-leverage fills (at the snapshot open).
-fn execute_exits(
+pub(crate) fn execute_exits(
     portfolio: &mut Portfolio,
     actions: &[Action],
     entry_snap: &std::collections::BTreeMap<String, krx_view::DayRow>,
@@ -217,7 +217,7 @@ fn execute_exits(
 
 /// Entry fills. `fill_close=true` fills at the snapshot CLOSE (same-day
 /// intraday-entry proxy for the ablation); false fills at the OPEN (next day).
-fn execute_entries(
+pub(crate) fn execute_entries(
     portfolio: &mut Portfolio,
     candidates: &[Candidate],
     entry_snap: &std::collections::BTreeMap<String, krx_view::DayRow>,
@@ -225,6 +225,7 @@ fn execute_entries(
     exec_date: i32,
     equity_before: i64,
     fill_close: bool,
+    allow_topup: bool,
 ) {
     for cand in candidates {
         if !cand.entry.at_next_open {
@@ -232,8 +233,13 @@ fn execute_entries(
         }
         let sym = &cand.symbol;
 
-        // Already held (exit+re-enter same day edge case — skip).
-        if portfolio.positions.iter().any(|p| &p.symbol == sym) {
+        // A held symbol here means either (a) the agent target-weight rebalance
+        // wants a TOP-UP (allow_topup=true → add below), or (b) the main
+        // backtest re-proposed a held name (e.g. S4 re-emits an ATH-gap leader
+        // it doesn't filter). The main backtest must stay byte-identical to the
+        // validated baseline, so it SKIPS held re-entries (allow_topup=false).
+        let held = portfolio.positions.iter().any(|p| &p.symbol == sym);
+        if held && !allow_topup {
             continue;
         }
 
@@ -272,16 +278,24 @@ fn execute_entries(
             continue; // not enough cash after commission
         }
 
-        let theme = krx_signals::SectorMap::default().sector_of(sym).map(|s| s.to_string());
         portfolio.cash -= net_cost;
-        portfolio.positions.push(Position {
-            symbol: sym.clone(),
-            shares,
-            entry_price: fill,
-            entry_date: exec_date,
-            trail: cand.stop.clone(),
-            theme,
-        });
+        if let Some(pos) = portfolio.positions.iter_mut().find(|p| &p.symbol == sym) {
+            // Top-up: weighted-average the entry price, add shares, keep the
+            // original trail/theme/entry_date.
+            let basis = pos.entry_price * pos.shares + fill * shares;
+            pos.shares += shares;
+            pos.entry_price = (basis as f64 / pos.shares as f64).round() as i64;
+        } else {
+            let theme = krx_signals::SectorMap::default().sector_of(sym).map(|s| s.to_string());
+            portfolio.positions.push(Position {
+                symbol: sym.clone(),
+                shares,
+                entry_price: fill,
+                entry_date: exec_date,
+                trail: cand.stop.clone(),
+                theme,
+            });
+        }
         trades.push(Trade {
             date: exec_date,
             symbol: sym.clone(),
@@ -299,7 +313,7 @@ fn execute_entries(
 // ─── Benchmark ───────────────────────────────────────────────────────────────
 
 /// Compute mcap-weighted buy-and-hold return over the same date window.
-fn benchmark_return(
+pub(crate) fn benchmark_return(
     view: &ParquetMarketView,
     start: i32,
     end: i32,
@@ -459,7 +473,7 @@ pub fn run_backtest(
         // Entry-timing ablation: fill entries at T close (same-day proxy).
         if cfg.entry_at_close {
             if let Ok(snap_tc) = clamped.snapshot(t) {
-                execute_entries(&mut portfolio, &decision.candidates, snap_tc, &mut trades, t, equity_t, true);
+                execute_entries(&mut portfolio, &decision.candidates, snap_tc, &mut trades, t, equity_t, true, false);
             }
         }
 
