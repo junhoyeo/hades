@@ -6,19 +6,77 @@
 //!
 //! See spec in trading-bot README and the task brief for full algorithm.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
+use arrow::array::{Int32Array, Int64Array, StringArray};
 use krx_view::{clamp, MarketView, ParquetMarketView};
+use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde::Deserialize;
 
 use crate::{
     backtest::{
-        benchmark_return, execute_entries, execute_exits, BacktestResult, DailyMark, DialStats,
-        Trade, YearStats,
+        benchmark_return, execute_entries, execute_entries_at, execute_exits, BacktestResult,
+        DailyMark, DialStats, Trade, YearStats,
     },
     Action, ActionKind, Candidate, EntryPlan, Portfolio, TrailLine,
 };
+
+// ─── Chotbong map ────────────────────────────────────────────────────────────
+
+/// Load chotbong.parquet → BTreeMap<(date, symbol), price>.
+///
+/// Schema: date int32, symbol string, chotbong int64.
+/// Keyed as BTreeMap for deterministic iteration.
+pub fn load_chotbong(path: &Path) -> Result<BTreeMap<(i32, String), i64>, String> {
+    let file = std::fs::File::open(path)
+        .map_err(|e| format!("open chotbong {path:?}: {e}"))?;
+    let reader = ParquetRecordBatchReaderBuilder::try_new(file)
+        .map_err(|e| format!("chotbong parquet builder: {e}"))?
+        .build()
+        .map_err(|e| format!("chotbong parquet reader: {e}"))?;
+
+    let mut map: BTreeMap<(i32, String), i64> = BTreeMap::new();
+    for batch in reader {
+        let batch = batch.map_err(|e| format!("chotbong batch: {e}"))?;
+        let date_col = batch
+            .column_by_name("date")
+            .and_then(|c: &std::sync::Arc<dyn arrow::array::Array>| {
+                c.as_any().downcast_ref::<Int32Array>()
+            })
+            .ok_or("chotbong: missing/wrong-type 'date' column")?;
+        let sym_col = batch
+            .column_by_name("symbol")
+            .and_then(|c: &std::sync::Arc<dyn arrow::array::Array>| {
+                c.as_any().downcast_ref::<StringArray>()
+            })
+            .ok_or("chotbong: missing/wrong-type 'symbol' column")?;
+        let px_col = batch
+            .column_by_name("chotbong")
+            .and_then(|c: &std::sync::Arc<dyn arrow::array::Array>| {
+                c.as_any().downcast_ref::<Int64Array>()
+            })
+            .ok_or("chotbong: missing/wrong-type 'chotbong' column")?;
+        for i in 0..batch.num_rows() {
+            let date = date_col.value(i);
+            let sym = sym_col.value(i).to_string();
+            let px = px_col.value(i);
+            map.insert((date, sym), px);
+        }
+    }
+    Ok(map)
+}
+
+/// For a given exec date, extract the slice of chotbong prices keyed by symbol.
+pub fn chotbong_slice(
+    map: &BTreeMap<(i32, String), i64>,
+    date: i32,
+) -> BTreeMap<String, i64> {
+    map.range((date, String::new())..)
+        .take_while(|((d, _), _)| *d == date)
+        .map(|((_, sym), &px)| (sym.clone(), px))
+        .collect()
+}
 
 // ─── No-churn band ───────────────────────────────────────────────────────────
 
@@ -223,20 +281,36 @@ pub struct AgentBacktestConfig {
     pub initial_equity: i64,
     /// If true, entries fill at T close (intraday proxy); else T+1 open.
     pub fill_close: bool,
+    /// When set, entries fill at the 첫봉 (09:30 first-candle close) price for
+    /// T+1. Uses the pre-loaded chotbong map. Overrides fill_close.
+    pub chotbong: Option<std::collections::BTreeMap<(i32, String), i64>>,
+    /// When set, restrict the backtest to book dates within [window_start, window_end].
+    pub window_start: Option<i32>,
+    pub window_end: Option<i32>,
 }
 
 // ─── Main agent backtest runner ───────────────────────────────────────────────
 
 /// Run the agent-driven backtest.
 ///
-/// Returns `(result, n_used, n_skipped)` where `n_used` is the number of
-/// book-days actually processed and `n_skipped` is days with no/empty book.
+/// Returns `(result, n_used, n_skipped, chotbong_fallbacks)` where `n_used` is
+/// the number of book-days actually processed, `n_skipped` is days with no/empty
+/// book, and `chotbong_fallbacks` counts entries that fell back to T+1 open
+/// because the 첫봉 price was absent (always 0 unless `cfg.chotbong` is set).
 pub fn run_agent_backtest(
     cfg: &AgentBacktestConfig,
-) -> Result<(BacktestResult, usize, usize), String> {
+) -> Result<(BacktestResult, usize, usize, usize), String> {
     // Collect all available book dates.
     let mut book_dates: Vec<i32> = collect_book_dates(&cfg.books_dir)?;
     book_dates.sort_unstable();
+
+    // Apply optional window restriction (used for chotbong overlap comparison).
+    if let Some(ws) = cfg.window_start {
+        book_dates.retain(|&d| d >= ws);
+    }
+    if let Some(we) = cfg.window_end {
+        book_dates.retain(|&d| d <= we);
+    }
 
     if book_dates.len() < 2 {
         return Err(format!(
@@ -277,6 +351,7 @@ pub fn run_agent_backtest(
 
     let mut n_used: usize = 0;
     let mut n_skipped: usize = 0;
+    let mut chotbong_fallbacks: usize = 0;
 
     for (day_idx, &t) in all_days.iter().enumerate() {
         // Build clamped view for T (PIT).
@@ -357,7 +432,7 @@ pub fn run_agent_backtest(
         });
 
         // Entry-timing ablation: fill entries at T close (same-day proxy).
-        if cfg.fill_close && let Ok(snap_tc) = clamped.snapshot(t) {
+        if cfg.fill_close && cfg.chotbong.is_none() && let Ok(snap_tc) = clamped.snapshot(t) {
             execute_entries(
                 &mut portfolio,
                 &candidates,
@@ -375,7 +450,29 @@ pub fn run_agent_backtest(
             let t1 = all_days[day_idx + 1];
             if let Ok(snap_t1) = view.snapshot(t1) {
                 let trades_before = trades.len();
-                if cfg.fill_close {
+                if let Some(cb_map) = &cfg.chotbong {
+                    // Chotbong variant: exits at T+1 open, entries at T+1 첫봉.
+                    execute_exits(
+                        &mut portfolio,
+                        &actions,
+                        snap_t1,
+                        &mut trades,
+                        t1,
+                        equity_t,
+                    );
+                    let price_overrides = chotbong_slice(cb_map, t1);
+                    execute_entries_at(
+                        &mut portfolio,
+                        &candidates,
+                        snap_t1,
+                        &price_overrides,
+                        &mut chotbong_fallbacks,
+                        &mut trades,
+                        t1,
+                        equity_t,
+                        true, // allow_topup
+                    );
+                } else if cfg.fill_close {
                     // Entries already filled at T close; only exits at T+1 open.
                     execute_exits(
                         &mut portfolio,
@@ -499,6 +596,7 @@ pub fn run_agent_backtest(
         },
         n_used,
         n_skipped,
+        chotbong_fallbacks,
     ))
 }
 
@@ -652,5 +750,167 @@ mod tests {
         let w = book_to_weights(&book);
         let sum: f64 = w.values().sum();
         assert!(sum <= 1.3 + 1e-9, "sum={sum} should be <= 1.3");
+    }
+
+    // ─── Chotbong tests ───────────────────────────────────────────────────────
+
+    /// Build a minimal chotbong parquet in a temp dir and verify load_chotbong
+    /// returns the expected price for a known (date, symbol).
+    #[test]
+    fn test_load_chotbong_roundtrip() {
+        use arrow::array::{Int32Array, Int64Array, StringArray};
+        use arrow::datatypes::{DataType, Field, Schema};
+        use arrow::record_batch::RecordBatch;
+        use parquet::arrow::ArrowWriter;
+        use std::sync::Arc;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("chotbong.parquet");
+
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("date", DataType::Int32, false),
+            Field::new("symbol", DataType::Utf8, false),
+            Field::new("chotbong", DataType::Int64, false),
+        ]));
+        let batch = RecordBatch::try_new(
+            schema.clone(),
+            vec![
+                Arc::new(Int32Array::from(vec![20260317_i32, 20260317_i32, 20260318_i32])),
+                Arc::new(StringArray::from(vec!["001720", "005930", "001720"])),
+                Arc::new(Int64Array::from(vec![202000_i64, 85000_i64, 203500_i64])),
+            ],
+        )
+        .unwrap();
+        let file = std::fs::File::create(&path).unwrap();
+        let mut w = ArrowWriter::try_new(file, schema, None).unwrap();
+        w.write(&batch).unwrap();
+        w.close().unwrap();
+
+        let map = load_chotbong(&path).expect("load_chotbong should succeed");
+        assert_eq!(map.len(), 3);
+        assert_eq!(
+            map.get(&(20260317, "001720".to_string())),
+            Some(&202000),
+            "known price must match"
+        );
+        assert_eq!(
+            map.get(&(20260317, "005930".to_string())),
+            Some(&85000),
+        );
+        assert_eq!(
+            map.get(&(20260318, "001720".to_string())),
+            Some(&203500),
+        );
+        // Unknown key returns None.
+        assert!(map.get(&(20260319, "001720".to_string())).is_none());
+    }
+
+    /// Verify that execute_entries_at uses the override price, not row.open,
+    /// and that a missing symbol falls back to open and increments fallback_count.
+    #[test]
+    fn test_execute_entries_at_uses_override_price() {
+        use std::collections::BTreeMap;
+        use krx_view::DayRow;
+        use crate::backtest::{execute_entries_at, Trade};
+        use crate::{Candidate, EntryPlan, Portfolio, TrailLine};
+
+        // Build a minimal snap with one symbol, open=100_000, close=110_000.
+        let row = DayRow {
+            symbol: "001720".to_string(),
+            name: "Test".to_string(),
+            market: "KOSPI".to_string(),
+            open: 100_000,
+            high: 110_000,
+            low:  90_000,
+            close: 110_000,
+            change_ratio: 5.0,
+            volume: 1000,
+            amount: 100_000_000,
+            market_cap: 1_000_000_000,
+            shares: 10_000,
+            rank: 1,
+        };
+        let mut snap: BTreeMap<String, DayRow> = BTreeMap::new();
+        snap.insert("001720".to_string(), row);
+
+        // Override price for 001720: 95_000 (the 첫봉 price, below open).
+        let mut price_override: BTreeMap<String, i64> = BTreeMap::new();
+        price_override.insert("001720".to_string(), 95_000);
+
+        let candidates = vec![Candidate {
+            symbol: "001720".to_string(),
+            score: 0.0,
+            weight: 0.5,
+            entry: EntryPlan { at_next_open: true },
+            stop: TrailLine::Sma20,
+            reasons: vec![],
+        }];
+
+        let mut portfolio = Portfolio::new(100_000_000);
+        let mut trades: Vec<Trade> = Vec::new();
+        let mut fallbacks: usize = 0;
+
+        execute_entries_at(
+            &mut portfolio,
+            &candidates,
+            &snap,
+            &price_override,
+            &mut fallbacks,
+            &mut trades,
+            20260318,
+            100_000_000,
+            false, // allow_topup=false (fresh entry)
+        );
+
+        assert_eq!(fallbacks, 0, "001720 had an override; no fallback expected");
+        assert_eq!(trades.len(), 1, "one buy trade expected");
+        let trade = &trades[0];
+        // Fill price = 95_000 * 1.003 = 95_285 (rounded).
+        let expected_fill = (95_000_f64 * 1.003).round() as i64;
+        assert_eq!(trade.fill_price, expected_fill, "fill must use override price");
+
+        // Now test fallback: a symbol NOT in price_override → falls back to open.
+        let candidates2 = vec![Candidate {
+            symbol: "005930".to_string(),
+            score: 0.0,
+            weight: 0.1,
+            entry: EntryPlan { at_next_open: true },
+            stop: TrailLine::Sma20,
+            reasons: vec![],
+        }];
+        // Add the row to snap.
+        let row2 = DayRow {
+            symbol: "005930".to_string(),
+            name: "Samsung".to_string(),
+            market: "KOSPI".to_string(),
+            open: 80_000,
+            high: 82_000,
+            low: 79_000,
+            close: 81_000,
+            change_ratio: 1.0,
+            volume: 5000,
+            amount: 400_000_000,
+            market_cap: 500_000_000_000,
+            shares: 6_000_000,
+            rank: 1,
+        };
+        snap.insert("005930".to_string(), row2);
+
+        let mut fallbacks2: usize = 0;
+        execute_entries_at(
+            &mut portfolio,
+            &candidates2,
+            &snap,
+            &price_override, // 005930 not in this map
+            &mut fallbacks2,
+            &mut trades,
+            20260318,
+            100_000_000,
+            false,
+        );
+        assert_eq!(fallbacks2, 1, "005930 missing from override → fallback to open");
+        let trade2 = &trades[1];
+        let expected_fill2 = (80_000_f64 * 1.003).round() as i64;
+        assert_eq!(trade2.fill_price, expected_fill2, "fallback fill must use row.open");
     }
 }

@@ -20,6 +20,8 @@ krx-view = { path = "../krx-view" }
 krx-signals = { path = "../krx-signals" }
 serde.workspace = true
 serde_json.workspace = true
+parquet = "54"
+arrow = "54"
 
 [dev-dependencies]
 tempfile = "3"

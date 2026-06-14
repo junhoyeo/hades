@@ -215,6 +215,107 @@ pub(crate) fn execute_exits(
 
 }
 
+/// Entry fills with an explicit per-symbol price override map.
+///
+/// `price_override`: symbol → fill price (e.g. 첫봉 price). When a symbol is
+/// absent from the map, falls back to `row.open`. Limit-up skip, slippage,
+/// and commission are identical to `execute_entries`. Exits always stay at
+/// T+1 open regardless of which entry variant is used.
+///
+/// `fallback_count`: incremented for each symbol that falls back to open.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn execute_entries_at(
+    portfolio: &mut Portfolio,
+    candidates: &[Candidate],
+    entry_snap: &std::collections::BTreeMap<String, krx_view::DayRow>,
+    price_override: &std::collections::BTreeMap<String, i64>,
+    fallback_count: &mut usize,
+    trades: &mut Vec<Trade>,
+    exec_date: i32,
+    equity_before: i64,
+    allow_topup: bool,
+) {
+    for cand in candidates {
+        if !cand.entry.at_next_open {
+            continue;
+        }
+        let sym = &cand.symbol;
+
+        let held = portfolio.positions.iter().any(|p| &p.symbol == sym);
+        if held && !allow_topup {
+            continue;
+        }
+
+        let Some(row) = entry_snap.get(sym.as_str()) else { continue };
+
+        // Limit-up skip — UNFILLABLE.
+        if is_limit_up(row.open, row.high, row.low, row.change_ratio) {
+            continue;
+        }
+
+        // Use override price if present; else fall back to open and count it.
+        let entry_px = if let Some(&px) = price_override.get(sym.as_str()) {
+            px
+        } else {
+            *fallback_count += 1;
+            row.open
+        };
+
+        let fill_raw = entry_px as f64 * (1.0 + SLIPPAGE_BUY);
+        let fill = fill_raw.round() as i64;
+        if fill <= 0 {
+            continue;
+        }
+
+        let target_value = (equity_before as f64 * cand.weight).round() as i64;
+        let target_value = target_value.min(portfolio.cash);
+        if target_value < fill {
+            continue;
+        }
+
+        let shares = target_value / fill;
+        if shares <= 0 {
+            continue;
+        }
+
+        let gross = shares * fill;
+        let cost = ((gross as f64) * COMMISSION).round() as i64;
+        let net_cost = gross + cost;
+
+        if net_cost > portfolio.cash {
+            continue;
+        }
+
+        portfolio.cash -= net_cost;
+        if let Some(pos) = portfolio.positions.iter_mut().find(|p| &p.symbol == sym) {
+            let basis = pos.entry_price * pos.shares + fill * shares;
+            pos.shares += shares;
+            pos.entry_price = (basis as f64 / pos.shares as f64).round() as i64;
+        } else {
+            let theme = krx_signals::SectorMap::default().sector_of(sym).map(|s| s.to_string());
+            portfolio.positions.push(Position {
+                symbol: sym.clone(),
+                shares,
+                entry_price: fill,
+                entry_date: exec_date,
+                trail: cand.stop.clone(),
+                theme,
+            });
+        }
+        trades.push(Trade {
+            date: exec_date,
+            symbol: sym.clone(),
+            side: "buy".to_string(),
+            shares,
+            fill_price: fill,
+            gross,
+            cost,
+            net: -(net_cost),
+            pnl: None,
+        });
+    }
+}
+
 /// Entry fills. `fill_close=true` fills at the snapshot CLOSE (same-day
 /// intraday-entry proxy for the ablation); false fills at the OPEN (next day).
 pub(crate) fn execute_entries(
