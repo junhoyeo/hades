@@ -10,16 +10,22 @@
 //! stock was added to each theme) is a known required refinement before
 //! using P2/P12 for pre-2025 backtests.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// Sector → member symbols.  Loaded once; treated as read-only thereafter.
+///
+/// Backed by `BTreeMap` (not `HashMap`) for DETERMINISM: `sectors()` iterates
+/// in sorted order and `reverse` resolves a multi-sector symbol to its
+/// alphabetically-first sector stably. With `HashMap`, iteration order varied
+/// run-to-run, which propagated into S3 candidate order and `sector_of` →
+/// nondeterministic backtest fills under cash constraints.
 #[derive(Clone, Debug, Default)]
 pub struct SectorMap {
     /// sector name → list of symbol codes
-    pub map: HashMap<String, Vec<String>>,
-    /// symbol → first sector it appears in (reverse lookup, first match)
-    pub(crate) reverse: HashMap<String, String>,
+    pub map: BTreeMap<String, Vec<String>>,
+    /// symbol → first sector (lexicographically) it appears in
+    pub(crate) reverse: BTreeMap<String, String>,
 }
 
 impl SectorMap {
@@ -28,10 +34,11 @@ impl SectorMap {
     pub fn from_json_file(path: &Path) -> Result<Self, String> {
         let data = std::fs::read_to_string(path)
             .map_err(|e| format!("sector_map read {path:?}: {e}"))?;
-        let raw: HashMap<String, Vec<String>> =
+        // Parse into a BTreeMap so sector iteration is sorted/stable.
+        let raw: BTreeMap<String, Vec<String>> =
             serde_json::from_str(&data)
                 .map_err(|e| format!("sector_map parse {path:?}: {e}"))?;
-        let mut reverse = HashMap::new();
+        let mut reverse = BTreeMap::new();
         for (sector, syms) in &raw {
             for sym in syms {
                 reverse.entry(sym.clone()).or_insert_with(|| sector.clone());

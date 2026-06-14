@@ -124,7 +124,19 @@ fn execute_day(
     exec_date: i32,
     equity_before: i64,
 ) {
-    // ── Exits first ────────────────────────────────────────────────────────
+    execute_exits(portfolio, actions, entry_snap, trades, exec_date, equity_before);
+    execute_entries(portfolio, candidates, entry_snap, trades, exec_date, equity_before, false);
+}
+
+/// Exit / reduce / cut-leverage fills (at the snapshot open).
+fn execute_exits(
+    portfolio: &mut Portfolio,
+    actions: &[Action],
+    entry_snap: &std::collections::BTreeMap<String, krx_view::DayRow>,
+    trades: &mut Vec<Trade>,
+    exec_date: i32,
+    equity_before: i64,
+) {
     let mut exited: HashMap<String, i64> = HashMap::new(); // symbol → entry_price
 
     for action in actions {
@@ -201,7 +213,19 @@ fn execute_day(
         }
     }
 
-    // ── Entries (at T+1 open) ───────────────────────────────────────────────
+}
+
+/// Entry fills. `fill_close=true` fills at the snapshot CLOSE (same-day
+/// intraday-entry proxy for the ablation); false fills at the OPEN (next day).
+fn execute_entries(
+    portfolio: &mut Portfolio,
+    candidates: &[Candidate],
+    entry_snap: &std::collections::BTreeMap<String, krx_view::DayRow>,
+    trades: &mut Vec<Trade>,
+    exec_date: i32,
+    equity_before: i64,
+    fill_close: bool,
+) {
     for cand in candidates {
         if !cand.entry.at_next_open {
             continue;
@@ -221,7 +245,8 @@ fn execute_day(
             continue;
         }
 
-        let fill_raw = row.open as f64 * (1.0 + SLIPPAGE_BUY);
+        let entry_px = if fill_close { row.close } else { row.open };
+        let fill_raw = entry_px as f64 * (1.0 + SLIPPAGE_BUY);
         let fill = fill_raw.round() as i64;
         if fill <= 0 {
             continue;
@@ -310,6 +335,9 @@ pub struct BacktestConfig {
     pub end: i32,
     pub initial_equity: i64,
     pub strategy: StrategyConfig,
+    /// Entry-timing ablation: true = fill entries at T CLOSE (same-day,
+    /// intraday-entry proxy); false = T+1 OPEN (baseline). Exits always T+1 open.
+    pub entry_at_close: bool,
 }
 
 impl Default for BacktestConfig {
@@ -319,6 +347,7 @@ impl Default for BacktestConfig {
             end: 20251231,
             initial_equity: 100_000_000, // ₩1억
             strategy: StrategyConfig::default(),
+            entry_at_close: false,
         }
     }
 }
@@ -427,20 +456,32 @@ pub fn run_backtest(
             dial: dial_key,
         });
 
+        // Entry-timing ablation: fill entries at T close (same-day proxy).
+        if cfg.entry_at_close {
+            if let Ok(snap_tc) = clamped.snapshot(t) {
+                execute_entries(&mut portfolio, &decision.candidates, snap_tc, &mut trades, t, equity_t, true);
+            }
+        }
+
         // Execute at T+1 open.
         if day_idx + 1 < all_days.len() {
             let t1 = all_days[day_idx + 1];
             if let Ok(snap_t1) = view.snapshot(t1) {
                 let trades_before = trades.len();
-                execute_day(
-                    &mut portfolio,
-                    &decision.actions,
-                    &decision.candidates,
-                    snap_t1,
-                    &mut trades,
-                    t1,
-                    equity_t,
-                );
+                if cfg.entry_at_close {
+                    // entries already filled at T close; only exits at T+1 open.
+                    execute_exits(&mut portfolio, &decision.actions, snap_t1, &mut trades, t1, equity_t);
+                } else {
+                    execute_day(
+                        &mut portfolio,
+                        &decision.actions,
+                        &decision.candidates,
+                        snap_t1,
+                        &mut trades,
+                        t1,
+                        equity_t,
+                    );
+                }
                 let new_trades = trades.len() - trades_before;
                 let new_pnl: i64 = trades[trades_before..]
                     .iter()

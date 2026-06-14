@@ -22,15 +22,11 @@ fn main() {
     let out_dir = PathBuf::from("/Users/junhoyeo/trading-bot/docs/research/backtests");
     std::fs::create_dir_all(&out_dir).expect("create output dir");
 
-    // Run config variants.
-    let variants: Vec<(&str, StrategyConfig)> = vec![
-        ("S1-only", {
-            let mut c = StrategyConfig::default();
-            c.p10_top_n = 0; // disable S4
-            c
-        }),
-        ("S1+R1", StrategyConfig::default()),
-        ("full", StrategyConfig::default()),
+    // Run config variants. Entry-timing ablation: same `full` config under
+    // both fill timings — T+1 open (baseline) vs T close (intraday-entry proxy).
+    let variants: Vec<(&str, StrategyConfig, bool)> = vec![
+        ("full @ T+1 open", StrategyConfig::default(), false),
+        ("full @ T close (intraday proxy)", StrategyConfig::default(), true),
     ];
 
     let mut summary_lines: Vec<String> = Vec::new();
@@ -45,7 +41,7 @@ fn main() {
             .to_string(),
     );
 
-    for (name, strategy) in &variants {
+    for (name, strategy, entry_at_close) in &variants {
         eprintln!("Running variant: {name}");
         let start = std::time::Instant::now();
 
@@ -54,6 +50,7 @@ fn main() {
             end: 20260609,
             initial_equity: 100_000_000,
             strategy: strategy.clone(),
+            entry_at_close: *entry_at_close,
         };
 
         match run_backtest(

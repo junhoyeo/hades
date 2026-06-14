@@ -902,7 +902,14 @@ pub fn decide(
         }
 
         // Sort candidates by score descending.
-        candidates.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap());
+        // Total order: score desc, then symbol asc — deterministic tiebreak so
+        // equal-score candidates fill in a stable order under cash constraints.
+        candidates.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.symbol.cmp(&b.symbol))
+        });
     } else {
         warnings.push("C등급 — 신규 진입 없음".to_string());
     }
