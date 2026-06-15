@@ -28,35 +28,60 @@ use crate::{
 ///
 /// Schema: date int32, symbol string, chotbong int64.
 /// Keyed as BTreeMap for deterministic iteration.
+///
+/// Thin wrapper over [`load_fill_map`] with the "chotbong" price column, kept
+/// byte-identical for the `--chotbong` path.
 pub fn load_chotbong(path: &Path) -> Result<BTreeMap<(i32, String), i64>, String> {
+    load_fill_map(path, &["chotbong"])
+}
+
+/// Load a generic fill-price parquet → BTreeMap<(date, symbol), price>.
+///
+/// Schema: date int32 (YYYYMMDD = the FILL day T+1), symbol utf8, price int64.
+/// The price column is resolved from `col_candidates` in order (first match
+/// wins), so e.g. `&["price", "chotbong"]` tries "price" then falls back to
+/// "chotbong". Keyed as BTreeMap for deterministic iteration (no HashMap in any
+/// fill path).
+pub fn load_fill_map(
+    path: &Path,
+    col_candidates: &[&str],
+) -> Result<BTreeMap<(i32, String), i64>, String> {
     let file = std::fs::File::open(path)
-        .map_err(|e| format!("open chotbong {path:?}: {e}"))?;
+        .map_err(|e| format!("open fill-map {path:?}: {e}"))?;
     let reader = ParquetRecordBatchReaderBuilder::try_new(file)
-        .map_err(|e| format!("chotbong parquet builder: {e}"))?
+        .map_err(|e| format!("fill-map parquet builder: {e}"))?
         .build()
-        .map_err(|e| format!("chotbong parquet reader: {e}"))?;
+        .map_err(|e| format!("fill-map parquet reader: {e}"))?;
 
     let mut map: BTreeMap<(i32, String), i64> = BTreeMap::new();
     for batch in reader {
-        let batch = batch.map_err(|e| format!("chotbong batch: {e}"))?;
+        let batch = batch.map_err(|e| format!("fill-map batch: {e}"))?;
         let date_col = batch
             .column_by_name("date")
             .and_then(|c: &std::sync::Arc<dyn arrow::array::Array>| {
                 c.as_any().downcast_ref::<Int32Array>()
             })
-            .ok_or("chotbong: missing/wrong-type 'date' column")?;
+            .ok_or("fill-map: missing/wrong-type 'date' column")?;
         let sym_col = batch
             .column_by_name("symbol")
             .and_then(|c: &std::sync::Arc<dyn arrow::array::Array>| {
                 c.as_any().downcast_ref::<StringArray>()
             })
-            .ok_or("chotbong: missing/wrong-type 'symbol' column")?;
-        let px_col = batch
-            .column_by_name("chotbong")
-            .and_then(|c: &std::sync::Arc<dyn arrow::array::Array>| {
-                c.as_any().downcast_ref::<Int64Array>()
+            .ok_or("fill-map: missing/wrong-type 'symbol' column")?;
+        let px_col = col_candidates
+            .iter()
+            .find_map(|name| {
+                batch.column_by_name(name).and_then(
+                    |c: &std::sync::Arc<dyn arrow::array::Array>| {
+                        c.as_any().downcast_ref::<Int64Array>()
+                    },
+                )
             })
-            .ok_or("chotbong: missing/wrong-type 'chotbong' column")?;
+            .ok_or_else(|| {
+                format!(
+                    "fill-map: none of price columns {col_candidates:?} present as int64"
+                )
+            })?;
         for i in 0..batch.num_rows() {
             let date = date_col.value(i);
             let sym = sym_col.value(i).to_string();

@@ -15,7 +15,7 @@
 
 use std::path::PathBuf;
 
-use krx_strategy::agent_backtest::{load_chotbong, run_agent_backtest, AgentBacktestConfig};
+use krx_strategy::agent_backtest::{load_fill_map, run_agent_backtest, AgentBacktestConfig};
 use krx_strategy::backtest::{run_backtest, BacktestConfig, BacktestResult};
 use krx_strategy::StrategyConfig;
 
@@ -50,6 +50,8 @@ fn main() {
         }),
     );
     let chotbong_path = parse_arg(&args, "--chotbong").map(PathBuf::from);
+    let fill_map_path = parse_arg(&args, "--fill-map").map(PathBuf::from);
+    let fill_label = parse_arg(&args, "--fill-label").unwrap_or_else(|| "trigger".to_string());
 
     // Check whether books exist.
     let n_books = books_dir
@@ -72,14 +74,24 @@ fn main() {
     let ewy_path = data_dir.join("overseas/EWY.parquet");
     let ewy_path_opt = if ewy_path.exists() { Some(ewy_path.as_path()) } else { None };
 
-    if let Some(cb_path) = chotbong_path {
-        // ── Chotbong mode: 5-way comparison over overlap window ──────────────
+    // Resolve the intraday fill source. `--chotbong` takes precedence and uses
+    // the fixed "첫봉" label + "chotbong" column. `--fill-map` is the general
+    // form: tries "price" then falls back to "chotbong", labelled by --fill-label.
+    let fill_source: Option<(PathBuf, String, Vec<&'static str>)> = match (chotbong_path, fill_map_path) {
+        (Some(p), _) => Some((p, "첫봉".to_string(), vec!["chotbong"])),
+        (None, Some(p)) => Some((p, fill_label.clone(), vec!["price", "chotbong"])),
+        (None, None) => None,
+    };
 
-        eprintln!("Loading chotbong data from {cb_path:?} ...");
-        let cb_map = match load_chotbong(&cb_path) {
+    if let Some((cb_path, arm_label, col_candidates)) = fill_source {
+        // ── Intraday fill mode: 5-way comparison over overlap window ─────────
+        let agent_arm_label = format!("AGENT @ T+1 {arm_label}");
+
+        eprintln!("Loading fill-map data from {cb_path:?} (cols {col_candidates:?}) ...");
+        let cb_map = match load_fill_map(&cb_path, &col_candidates) {
             Ok(m) => m,
             Err(e) => {
-                eprintln!("ERROR loading chotbong: {e}");
+                eprintln!("ERROR loading fill-map: {e}");
                 return;
             }
         };
@@ -206,7 +218,7 @@ fn main() {
         );
 
         print_row("AGENT @ T+1 open", &res_open);
-        print_row("AGENT @ T+1 첫봉", &res_cb);
+        print_row(&agent_arm_label, &res_cb);
         print_row("AGENT @ T close", &res_close);
 
         match &machine_open {
@@ -233,14 +245,14 @@ fn main() {
         let close_ret = res_close.total_return_pct;
         if (cb_ret - open_ret).abs() < 0.5 && close_ret > open_ret + 1.0 {
             println!(
-                "VERDICT: 첫봉 ≈ T+1 open ({:+.1}% vs {:+.1}%) ≪ T close ({:+.1}%). \
+                "VERDICT: {arm_label} ≈ T+1 open ({:+.1}% vs {:+.1}%) ≪ T close ({:+.1}%). \
                  Next-day intraday entry does NOT capture the edge — \
                  confirms this is a decision-cadence effect, not an intraday timing effect.",
                 cb_ret, open_ret, close_ret
             );
         } else {
             println!(
-                "NOTE: 첫봉={:+.1}%  T+1 open={:+.1}%  T close={:+.1}% — \
+                "NOTE: {arm_label}={:+.1}%  T+1 open={:+.1}%  T close={:+.1}% — \
                  inspect manually.",
                 cb_ret, open_ret, close_ret
             );
@@ -248,6 +260,7 @@ fn main() {
 
         // Write markdown.
         let md = build_markdown_chotbong(
+            &arm_label,
             &res_open,
             &res_cb,
             &res_close,
@@ -420,6 +433,7 @@ fn print_row(label: &str, r: &BacktestResult) {
 
 #[allow(clippy::too_many_arguments)]
 fn build_markdown_chotbong(
+    arm_label: &str,
     open: &BacktestResult,
     cb: &BacktestResult,
     close: &BacktestResult,
@@ -434,7 +448,7 @@ fn build_markdown_chotbong(
     let mut lines: Vec<String> = Vec::new();
     lines.push("# Agent Backtest — Chotbong Overlap Comparison\n".to_string());
     lines.push(format!(
-        "Overlap window: **{}** – **{}** ({} chotbong dates) | Books used: **{n_used}** | Skipped/empty: **{n_skipped}** | 첫봉 fallbacks: **{cb_fallbacks}**\n",
+        "Overlap window: **{}** – **{}** ({} chotbong dates) | Books used: **{n_used}** | Skipped/empty: **{n_skipped}** | {arm_label} fallbacks: **{cb_fallbacks}**\n",
         overlap_start, overlap_end, n_cb_dates,
     ));
     lines.push(
@@ -462,7 +476,7 @@ fn build_markdown_chotbong(
     };
 
     lines.push(fmt("AGENT @ T+1 open", open));
-    lines.push(fmt("AGENT @ T+1 첫봉", cb));
+    lines.push(fmt(&format!("AGENT @ T+1 {arm_label}"), cb));
     lines.push(fmt("AGENT @ T close", close));
 
     match machine_open {
@@ -480,17 +494,16 @@ fn build_markdown_chotbong(
         "- Execution parity: same slippage/commission/tax/limit-up-skip across all variants.\n"
             .to_string(),
     );
-    lines.push(
-        "- 첫봉 fill: entries book at T close, fill at T+1 09:30 first-candle price. \
+    lines.push(format!(
+        "- {arm_label} fill: entries book at T close, fill at T+1 09:30 first-candle price. \
          Missing → fallback to T+1 open (counted above).\n"
-            .to_string(),
-    );
+    ));
     lines.push(
         "- Exits always at T+1 open for all variants (comparability).\n".to_string(),
     );
     lines.push(format!(
-        "- Hypothesis: if 첫봉 ≈ T+1 open ≪ T close, the edge is a decision-cadence \
-         effect, not intraday timing. 첫봉={:.1}% vs T+1 open={:.1}% vs T close={:.1}%.\n",
+        "- Hypothesis: if {arm_label} ≈ T+1 open ≪ T close, the edge is a decision-cadence \
+         effect, not intraday timing. {arm_label}={:.1}% vs T+1 open={:.1}% vs T close={:.1}%.\n",
         cb.total_return_pct, open.total_return_pct, close.total_return_pct,
     ));
 
