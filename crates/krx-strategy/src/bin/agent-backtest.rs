@@ -333,6 +333,24 @@ fn main() {
             },
         );
 
+        // JSON sidecar for the frontend (equity curves + metrics per variant).
+        let equity_json = serde_json::json!({
+            "window": { "start": res_open.start, "end": res_open.end },
+            "books_used": n_used,
+            "benchmark_return_pct": res_open.benchmark_return_pct,
+            "variants": {
+                "agent_close":   &res_close,
+                "agent_open":    &res_open,
+                "machine_close": machine_close.as_ref().ok(),
+                "machine_open":  machine_open.as_ref().ok(),
+            },
+        });
+        let json_path = out_path.with_extension("json");
+        match std::fs::write(&json_path, serde_json::to_string(&equity_json).unwrap()) {
+            Ok(_) => eprintln!("Equity JSON written to {json_path:?}"),
+            Err(e) => eprintln!("Failed to write equity JSON: {e}"),
+        }
+
         let header = format!(
             "\n=== Agent Backtest Results (book window: {} – {}) ===\n\
              Books used: {n_used}, skipped/empty: {n_skipped}\n\
