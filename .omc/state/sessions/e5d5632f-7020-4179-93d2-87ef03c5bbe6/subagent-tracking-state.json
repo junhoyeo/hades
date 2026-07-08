@@ -1,0 +1,17 @@
+{
+  "agents": [
+    {
+      "agent_id": "ahades-review-66d003146569ddc7",
+      "agent_type": "hades-review",
+      "started_at": "2026-07-08T05:20:55.518Z",
+      "parent_mode": "none",
+      "status": "completed",
+      "completed_at": "2026-07-08T05:21:56.134Z",
+      "duration_ms": 60616
+    }
+  ],
+  "total_spawned": 2,
+  "total_completed": 2,
+  "total_failed": 0,
+  "last_updated": "2026-07-08T05:21:56.236Z"
+}

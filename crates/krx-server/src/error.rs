@@ -21,6 +21,10 @@ pub enum AppError {
     #[error("Bad request: {0}")]
     BadRequest(String),
 
+    /// Unauthorized (401)
+    #[error("Unauthorized: {0}")]
+    Unauthorized(String),
+
     /// Internal server error (500)
     #[error("Internal error: {0}")]
     Internal(String),
@@ -56,6 +60,11 @@ impl AppError {
         Self::BadRequest(message.into())
     }
 
+    /// Creates an unauthorized error.
+    pub fn unauthorized(message: impl Into<String>) -> Self {
+        Self::Unauthorized(message.into())
+    }
+
     /// Creates an internal error.
     pub fn internal(message: impl Into<String>) -> Self {
         Self::Internal(message.into())
@@ -71,6 +80,7 @@ impl AppError {
         match self {
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
+            Self::Unauthorized(_) => StatusCode::UNAUTHORIZED,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
             Self::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
             Self::Serialization(_) => StatusCode::INTERNAL_SERVER_ERROR,
@@ -83,6 +93,7 @@ impl AppError {
         match self {
             Self::NotFound(_) => "NOT_FOUND",
             Self::BadRequest(_) => "BAD_REQUEST",
+            Self::Unauthorized(_) => "UNAUTHORIZED",
             Self::Internal(_) => "INTERNAL_ERROR",
             Self::Database(_) => "DATABASE_ERROR",
             Self::Serialization(_) => "SERIALIZATION_ERROR",
