@@ -1,0 +1,4 @@
+{"t":0,"agent":"ahades-","agent_type":"hades-review","event":"agent_start","parent_mode":"none"}
+{"t":0,"agent":"ahades-","agent_type":"hades-review","event":"agent_stop","success":true,"duration_ms":454075}
+{"t":0,"agent":"ahades-","agent_type":"hades-review","event":"agent_start","parent_mode":"none"}
+{"t":0,"agent":"ahades-","agent_type":"hades-review","event":"agent_stop","success":true,"duration_ms":60616}

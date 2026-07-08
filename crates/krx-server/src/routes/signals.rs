@@ -117,8 +117,11 @@ fn default_sell_tax_bps() -> f64 {
 }
 
 
+// KRX short codes are 6 alphanumeric chars — preferred/new shares use letters
+// (e.g. 0042A0), so digit-only validation would 400 an entire valid batch.
+// Codes with no price data are skipped gracefully downstream.
 fn is_valid_symbol(sym: &str) -> bool {
-    sym.len() == 6 && sym.chars().all(|c| c.is_ascii_digit())
+    sym.len() == 6 && sym.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
 fn validate_request(req: &SignalBacktestRequest) -> Result<(), AppError> {
@@ -151,7 +154,7 @@ fn validate_request(req: &SignalBacktestRequest) -> Result<(), AppError> {
 
     for e in &req.entries {
         if !is_valid_symbol(&e.symbol) {
-            return Err(AppError::bad_request("symbol must be a 6-digit KRX code"));
+            return Err(AppError::bad_request("symbol must be a 6-char KRX code"));
         }
     }
 
@@ -311,8 +314,18 @@ mod tests {
 
     #[test]
     fn test_validate_rejects_invalid_symbol() {
-        let req: SignalBacktestRequest = serde_json::from_str(r#"{"entries":[{"date":20240102,"symbol":"ABC123"}]}"#).unwrap();
+        // wrong length / non-alphanumeric are rejected
+        let req: SignalBacktestRequest = serde_json::from_str(r#"{"entries":[{"date":20240102,"symbol":"00593"}]}"#).unwrap();
         assert!(validate_request(&req).is_err());
+        let req: SignalBacktestRequest = serde_json::from_str(r#"{"entries":[{"date":20240102,"symbol":"00-593"}]}"#).unwrap();
+        assert!(validate_request(&req).is_err());
+    }
+
+    #[test]
+    fn test_validate_accepts_alnum_symbol() {
+        // KRX preferred/new-share short codes contain letters (e.g. 0042A0)
+        let req: SignalBacktestRequest = serde_json::from_str(r#"{"entries":[{"date":20240102,"symbol":"0042A0"}]}"#).unwrap();
+        assert!(validate_request(&req).is_ok());
     }
 
     #[test]

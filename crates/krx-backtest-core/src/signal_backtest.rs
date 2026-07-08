@@ -423,6 +423,7 @@ pub fn run_signal_backtest(
                         forced_exit_ci: *forced_exit_ci,
                     },
                 );
+                num_executed_entries += 1;
             }
         }
 

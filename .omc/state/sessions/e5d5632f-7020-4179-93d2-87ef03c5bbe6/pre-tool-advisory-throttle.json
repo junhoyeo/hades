@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "entries": {
+    "445ed27a3872b681d98190bae61ccb84954e1bc4e140df5370be958dee776b3a": {
+      "last_emitted_at_ms": 1783488275683,
+      "message": "Verify changes work after editing. Test functionality before marking complete."
+    },
+    "466399dafa2d20f60587180bad0a07358eb7f2bce724df0ff682f038ad33f5ad": {
+      "last_emitted_at_ms": 1783488264851,
+      "message": "Read multiple files in parallel when possible for faster analysis."
+    },
+    "79a93d4a2f8f50b95f852280616242fee1855dc99a3c75211917f55e72e95fae": {
+      "last_emitted_at_ms": 1783488224560,
+      "message": "Use parallel execution for independent tasks. Use run_in_background for long operations (npm install, builds, tests)."
+    },
+    "ad2c05633210608315e27a052bd38b8b4f9a60d39ce042472ef66d7631c12798": {
+      "last_emitted_at_ms": 1783487462191,
+      "message": "Spawning agent: oh-my-claudecode:code-reviewer (inherit) [BACKGROUND] | Task: hades PR#3+#4 리뷰"
+    }
+  },
+  "updated_at": "2026-07-08T05:24:35.683Z"
+}
