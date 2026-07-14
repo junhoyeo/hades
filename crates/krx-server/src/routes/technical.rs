@@ -477,8 +477,10 @@ pub struct TechnicalPreviewResponse {
     pub truncated: bool,
     /// Up to 20 `(date, symbol)` samples in emission order.
     pub sample: Vec<SampleEntry>,
-    /// Full generated signal list (date-ordered), present only when
-    /// `include_entries` was set; capped at [`MAX_ENTRIES_LIST`]. Omitted otherwise.
+    /// Echo of the generated entries (date-ordered), present only when
+    /// `include_entries` was set. Capped at [`MAX_ENTRIES_LIST`] — if more were
+    /// generated the list is truncated and an `entries_list_truncated` warning is
+    /// added (the full set still drives the backtest). Omitted when the flag is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entries: Option<Vec<SampleEntry>>,
     pub warnings: Vec<String>,
@@ -495,8 +497,10 @@ pub struct TechnicalFullResponse {
     pub entries_count: usize,
     /// Signals generated before the [`MAX_ENTRIES`] cap (>= `entries_count`).
     pub entries_generated: usize,
-    /// Full generated signal list (date-ordered), present only when
-    /// `include_entries` was set; capped at [`MAX_ENTRIES_LIST`]. Omitted otherwise.
+    /// Echo of the generated entries (date-ordered), present only when
+    /// `include_entries` was set. Capped at [`MAX_ENTRIES_LIST`] — if more were
+    /// generated the list is truncated and an `entries_list_truncated` warning is
+    /// added (the full set still drives the backtest). Omitted when the flag is off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entries: Option<Vec<SampleEntry>>,
     #[serde(flatten)]
@@ -540,8 +544,8 @@ fn build_entries_view(
         .collect();
     let warning = (entries.len() > MAX_ENTRIES_LIST).then(|| {
         format!(
-            "entries_list_truncated: echoed entries capped at {MAX_ENTRIES_LIST} of {} generated \
-             (full set still used for the backtest)",
+            "entries_list_truncated: echoed entries capped at {MAX_ENTRIES_LIST} of {} simulated \
+             (the full set still drives the backtest)",
             entries.len()
         )
     });
