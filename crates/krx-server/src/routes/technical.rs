@@ -51,6 +51,10 @@ const MAX_ENTRIES: usize = 20_000;
 /// scan the full known universe instead of passing a huge list.
 const MAX_INPUT_SYMBOLS: usize = 3_000;
 
+/// Cap on the echoed `entries` array (see `include_entries`). This bounds only
+/// the response payload — the *full* generated set still drives the backtest.
+const MAX_ENTRIES_LIST: usize = 2_000;
+
 /// Earliest date to pull for indicator warm-up (well before any coverage).
 const WARMUP_FLOOR_DATE: i32 = 19_900_101;
 
@@ -212,6 +216,12 @@ pub struct TechnicalBacktestRequest {
     /// When true, generate signals only and return a summary (no simulation).
     #[serde(default)]
     pub preview_only: bool,
+    /// When true, echo the generated signal dates in an `entries` array on both
+    /// preview and full responses (so a caller can mark signal days on a chart
+    /// without recomputing the indicator). Off by default; when off the field is
+    /// omitted entirely, keeping responses byte-compatible.
+    #[serde(default)]
+    pub include_entries: bool,
 
     // --- Simulation rules (shared defaults with /api/backtest/signals) -----
     #[serde(default = "default_hold_days")]
@@ -467,6 +477,10 @@ pub struct TechnicalPreviewResponse {
     pub truncated: bool,
     /// Up to 20 `(date, symbol)` samples in emission order.
     pub sample: Vec<SampleEntry>,
+    /// Full generated signal list (date-ordered), present only when
+    /// `include_entries` was set; capped at [`MAX_ENTRIES_LIST`]. Omitted otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entries: Option<Vec<SampleEntry>>,
     pub warnings: Vec<String>,
 }
 
@@ -481,6 +495,10 @@ pub struct TechnicalFullResponse {
     pub entries_count: usize,
     /// Signals generated before the [`MAX_ENTRIES`] cap (>= `entries_count`).
     pub entries_generated: usize,
+    /// Full generated signal list (date-ordered), present only when
+    /// `include_entries` was set; capped at [`MAX_ENTRIES_LIST`]. Omitted otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entries: Option<Vec<SampleEntry>>,
     #[serde(flatten)]
     pub result: SignalBacktestResult,
 }
@@ -497,6 +515,37 @@ fn date_span(entries: &[SignalEntry]) -> Option<[i32; 2]> {
     let first = entries.iter().map(|e| e.date).min()?;
     let last = entries.iter().map(|e| e.date).max()?;
     Some([first, last])
+}
+
+/// Builds the optional `entries` echo for a response.
+///
+/// Returns `None` when the caller did not set `include_entries`. When present,
+/// the list is date-ordered (the caller's `entries` are already sorted) and
+/// capped at [`MAX_ENTRIES_LIST`]; the second element is a warning to surface
+/// if that cap kicked in — the *full* set still drives the backtest.
+fn build_entries_view(
+    include: bool,
+    entries: &[SignalEntry],
+) -> (Option<Vec<SampleEntry>>, Option<String>) {
+    if !include {
+        return (None, None);
+    }
+    let take = entries.len().min(MAX_ENTRIES_LIST);
+    let view: Vec<SampleEntry> = entries[..take]
+        .iter()
+        .map(|e| SampleEntry {
+            date: e.date,
+            symbol: e.asset.clone(),
+        })
+        .collect();
+    let warning = (entries.len() > MAX_ENTRIES_LIST).then(|| {
+        format!(
+            "entries_list_truncated: echoed entries capped at {MAX_ENTRIES_LIST} of {} generated \
+             (full set still used for the backtest)",
+            entries.len()
+        )
+    });
+    (Some(view), warning)
 }
 
 /// Builds a zero-activity result for the "0 signals generated" case, so the
@@ -553,29 +602,43 @@ async fn backtest_technical(
                 symbol: e.asset.clone(),
             })
             .collect();
+        let (entries, list_warning) = build_entries_view(req.include_entries, &generated.entries);
+        let distinct_symbols = distinct_symbol_count(&generated.entries);
+        let span = date_span(&generated.entries);
+        let mut warnings = generated.warnings;
+        if let Some(w) = list_warning {
+            warnings.push(w);
+        }
         let resp = TechnicalPreviewResponse {
             ok: true,
             preview_only: true,
             strategy: req.strategy,
             entries_count,
             entries_generated,
-            distinct_symbols: distinct_symbol_count(&generated.entries),
-            date_span: date_span(&generated.entries),
+            distinct_symbols,
+            date_span: span,
             truncated: generated.truncated,
             sample,
-            warnings: generated.warnings,
+            entries,
+            warnings,
         };
         return Ok(Json(serde_json::to_value(resp)?));
     }
 
     // No signals: skip the simulation, return an empty (but shape-compatible) result.
     if generated.entries.is_empty() {
+        let (entries, list_warning) = build_entries_view(req.include_entries, &generated.entries);
+        let mut warnings = generated.warnings;
+        if let Some(w) = list_warning {
+            warnings.push(w);
+        }
         let resp = TechnicalFullResponse {
             ok: true,
             strategy: req.strategy,
             entries_count: 0,
             entries_generated,
-            result: empty_result(req.initial_capital, generated.warnings),
+            entries,
+            result: empty_result(req.initial_capital, warnings),
         };
         return Ok(Json(serde_json::to_value(resp)?));
     }
@@ -596,10 +659,15 @@ async fn backtest_technical(
         sell_tax_bps: req.sell_tax_bps,
     };
 
+    let (entries, list_warning) = build_entries_view(req.include_entries, &generated.entries);
     let mut result = simulate_entries(&state, &generated.entries, &cfg, &benchmark_sym).await;
-    // Surface generation warnings (skips/truncation) ahead of the sim's own.
+    // Surface generation warnings (skips/truncation) ahead of the sim's own,
+    // then the entries-list cap warning (if any) last.
     let mut warnings = generated.warnings;
     warnings.extend(std::mem::take(&mut result.warnings));
+    if let Some(w) = list_warning {
+        warnings.push(w);
+    }
     result.warnings = warnings;
 
     let resp = TechnicalFullResponse {
@@ -607,6 +675,7 @@ async fn backtest_technical(
         strategy: req.strategy,
         entries_count,
         entries_generated,
+        entries,
         result,
     };
     Ok(Json(serde_json::to_value(resp)?))
@@ -883,6 +952,7 @@ mod tests {
             from_date: 20250101,
             to_date: 20260201,
             preview_only: false,
+            include_entries: false,
             hold_days: 20,
             stop_loss_pct: None,
             take_profit_pct: None,
@@ -942,6 +1012,112 @@ mod tests {
         // Window entirely in the future of all bars.
         let dates = strat.signal_dates(&bars, 20_300_101, 20_301_231);
         assert!(dates.is_empty());
+    }
+
+    // --- include_entries (echoed signal list) -----------------------------
+
+    fn sig_entries(n: usize) -> Vec<SignalEntry> {
+        (0..n)
+            .map(|i| SignalEntry {
+                date: 20_250_101 + i as i32,
+                asset: "005930".to_string(),
+                weight: 1.0,
+                exit_date: None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn test_include_entries_flag_default_and_parse() {
+        let req: TechnicalBacktestRequest = serde_json::from_str(
+            r#"{"strategy":{"kind":"golden_cross"},"universe":{"all":true}}"#,
+        )
+        .unwrap();
+        assert!(!req.include_entries, "must default to false");
+
+        let req: TechnicalBacktestRequest = serde_json::from_str(
+            r#"{"strategy":{"kind":"golden_cross"},"universe":{"all":true},"include_entries":true}"#,
+        )
+        .unwrap();
+        assert!(req.include_entries);
+    }
+
+    #[test]
+    fn test_build_entries_view_disabled() {
+        let (view, warn) = build_entries_view(false, &sig_entries(5));
+        assert!(view.is_none());
+        assert!(warn.is_none());
+    }
+
+    #[test]
+    fn test_build_entries_view_small_no_warning() {
+        let (view, warn) = build_entries_view(true, &sig_entries(3));
+        assert_eq!(view.unwrap().len(), 3);
+        assert!(warn.is_none());
+    }
+
+    #[test]
+    fn test_build_entries_view_truncates_over_cap() {
+        let (view, warn) = build_entries_view(true, &sig_entries(MAX_ENTRIES_LIST + 1));
+        assert_eq!(view.unwrap().len(), MAX_ENTRIES_LIST);
+        let warn = warn.expect("truncation must warn");
+        assert!(warn.contains("entries_list_truncated"), "got: {warn}");
+    }
+
+    #[test]
+    fn test_preview_response_entries_optional() {
+        let base = || TechnicalPreviewResponse {
+            ok: true,
+            preview_only: true,
+            strategy: Strategy::GoldenCross { short: 5, long: 20 },
+            entries_count: 0,
+            entries_generated: 0,
+            distinct_symbols: 0,
+            date_span: None,
+            truncated: false,
+            sample: vec![],
+            entries: None,
+            warnings: vec![],
+        };
+        // None -> field omitted entirely (byte-compatible with old responses).
+        let v = serde_json::to_value(base()).unwrap();
+        assert!(v.get("entries").is_none(), "entries must be omitted when None");
+
+        let mut with = base();
+        with.entries = Some(vec![SampleEntry {
+            date: 20_250_101,
+            symbol: "005930".to_string(),
+        }]);
+        let v = serde_json::to_value(with).unwrap();
+        assert!(v.get("entries").is_some());
+        assert_eq!(v["entries"][0]["symbol"], "005930");
+        assert_eq!(v["entries"][0]["date"], 20_250_101);
+    }
+
+    #[test]
+    fn test_full_response_entries_optional() {
+        let base = || TechnicalFullResponse {
+            ok: true,
+            strategy: Strategy::GoldenCross { short: 5, long: 20 },
+            entries_count: 0,
+            entries_generated: 0,
+            entries: None,
+            result: empty_result(100_000_000, vec![]),
+        };
+        let v = serde_json::to_value(base()).unwrap();
+        assert!(v.get("entries").is_none(), "entries must be omitted when None");
+        // flatten still exposes the SignalBacktestResult shape.
+        assert!(v.get("equity_curve").is_some());
+        assert!(v.get("trades").is_some());
+
+        let mut with = base();
+        with.entries = Some(vec![SampleEntry {
+            date: 20_250_101,
+            symbol: "005930".to_string(),
+        }]);
+        let v = serde_json::to_value(with).unwrap();
+        assert!(v.get("entries").is_some());
+        assert_eq!(v["entries"][0]["symbol"], "005930");
     }
 }
 
@@ -1074,12 +1250,15 @@ mod integration {
         assert!(result.benchmark_return_pct.is_some(), "benchmark must resolve");
 
         // Full response flattens SignalBacktestResult -> equity_curve/trades are
-        // top-level, so the /signals parser can be reused verbatim.
+        // top-level, so the /signals parser can be reused verbatim. With
+        // include_entries the echoed signal list rides alongside it.
+        let (entries_view, _warn) = build_entries_view(true, &generated.entries);
         let resp = TechnicalFullResponse {
             ok: true,
             strategy: strat,
             entries_count: generated.entries.len(),
             entries_generated: generated.generated_count,
+            entries: entries_view,
             result,
         };
         let v = serde_json::to_value(&resp).unwrap();
@@ -1088,6 +1267,10 @@ mod integration {
         assert!(v.get("trades").is_some(), "flatten missing trades");
         assert!(v.get("num_entries_requested").is_some());
         assert!(v.get("entries_generated").is_some());
+        // include_entries echo present and consistent with the generated set.
+        let echoed = v.get("entries").expect("entries echo present");
+        assert_eq!(echoed.as_array().unwrap().len(), generated.entries.len());
+        assert_eq!(echoed[0]["symbol"], "000660");
     }
 
     /// Explicit-symbol universe with no crossover -> 0 signals, empty result
