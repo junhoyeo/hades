@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use crate::{error::AppError, state::AppState};
 
 /// KODEX200 ETF — default benchmark proxy (tradeable, stable history).
-const DEFAULT_BENCHMARK: &str = "069500";
+pub(crate) const DEFAULT_BENCHMARK: &str = "069500";
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -38,7 +38,7 @@ pub fn router() -> Router<AppState> {
 // Auth
 // ---------------------------------------------------------------------------
 
-fn check_auth(headers: &HeaderMap) -> Result<(), AppError> {
+pub(crate) fn check_auth(headers: &HeaderMap) -> Result<(), AppError> {
     let Ok(expected) = std::env::var("HADES_API_TOKEN") else {
         return Ok(()); // no token configured -> open (dev)
     };
@@ -100,19 +100,19 @@ pub struct SignalBacktestRequest {
     pub benchmark: Option<String>,
 }
 
-fn default_hold_days() -> i32 {
+pub(crate) fn default_hold_days() -> i32 {
     20
 }
-fn default_capital() -> i64 {
+pub(crate) fn default_capital() -> i64 {
     100_000_000
 }
-fn default_max_positions() -> usize {
+pub(crate) fn default_max_positions() -> usize {
     10
 }
-fn default_commission_bps() -> f64 {
+pub(crate) fn default_commission_bps() -> f64 {
     1.5
 }
-fn default_sell_tax_bps() -> f64 {
+pub(crate) fn default_sell_tax_bps() -> f64 {
     18.0
 }
 
@@ -120,7 +120,7 @@ fn default_sell_tax_bps() -> f64 {
 // KRX short codes are 6 alphanumeric chars — preferred/new shares use letters
 // (e.g. 0042A0), so digit-only validation would 400 an entire valid batch.
 // Codes with no price data are skipped gracefully downstream.
-fn is_valid_symbol(sym: &str) -> bool {
+pub(crate) fn is_valid_symbol(sym: &str) -> bool {
     sym.len() == 6 && sym.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
@@ -175,55 +175,6 @@ async fn backtest_signals(
         .clone()
         .unwrap_or_else(|| DEFAULT_BENCHMARK.to_string());
 
-    // Distinct symbols to load: entry symbols + benchmark.
-    let mut symbols: Vec<String> = req
-        .entries
-        .iter()
-        .map(|e| e.symbol.clone())
-        .collect::<std::collections::HashSet<_>>()
-        .into_iter()
-        .collect();
-    if !symbols.contains(&benchmark_sym) {
-        symbols.push(benchmark_sym.clone());
-    }
-
-    let min_date = req.entries.iter().map(|e| e.date).min().unwrap_or(20000101);
-
-    // Load OHLCV for every symbol.
-    let mut prices: HashMap<String, Vec<OHLCV>> = HashMap::new();
-    {
-        let mut provider = state.data_provider.write().await;
-        for sym_str in &symbols {
-            if !is_valid_symbol(sym_str) {
-                continue;
-            }
-            let sym = Symbol::new(sym_str.as_str());
-            if !provider.is_cached(&sym) && provider.load_symbol(&sym).await.is_err() {
-                continue; // delisted / unknown -> simply absent (engine warns)
-            }
-            if let Ok(bars) = provider.get_ohlcv(&sym, min_date, 20_991_231).await {
-                let valid: Vec<OHLCV> = bars.into_iter().filter(|b| b.is_valid()).collect();
-                if !valid.is_empty() {
-                    prices.insert(sym_str.clone(), valid);
-                }
-            }
-        }
-    }
-
-    // Master trading calendar: prefer the benchmark's dates, else union of all.
-    let calendar: Vec<i32> = match prices.get(&benchmark_sym) {
-        Some(b) => b.iter().map(|x| x.date).collect(),
-        None => {
-            let mut set: std::collections::BTreeSet<i32> = std::collections::BTreeSet::new();
-            for bars in prices.values() {
-                for b in bars {
-                    set.insert(b.date);
-                }
-            }
-            set.into_iter().collect()
-        }
-    };
-
     let entries: Vec<SignalEntry> = req
         .entries
         .iter()
@@ -247,9 +198,73 @@ async fn backtest_signals(
         sell_tax_bps: req.sell_tax_bps,
     };
 
-    let benchmark_bars = prices.get(&benchmark_sym).map(|v| v.as_slice());
-    let result = run_signal_backtest(&entries, &prices, &calendar, benchmark_bars, &cfg);
+    let result = simulate_entries(&state, &entries, &cfg, &benchmark_sym).await;
     Ok(Json(result))
+}
+
+/// Loads OHLCV for the entry symbols + benchmark, derives the master trading
+/// calendar from the benchmark, and runs [`run_signal_backtest`].
+///
+/// Shared by [`backtest_signals`] and the technical-indicator route so both
+/// produce byte-identical [`SignalBacktestResult`] shapes. The symbol cache is
+/// reused: symbols already loaded (e.g. during technical signal generation) are
+/// not re-read from disk.
+pub(crate) async fn simulate_entries(
+    state: &AppState,
+    entries: &[SignalEntry],
+    cfg: &SignalBacktestConfig,
+    benchmark_sym: &str,
+) -> SignalBacktestResult {
+    // Distinct symbols to load: entry symbols + benchmark.
+    let mut symbols: Vec<String> = entries
+        .iter()
+        .map(|e| e.asset.clone())
+        .collect::<std::collections::HashSet<_>>()
+        .into_iter()
+        .collect();
+    if !symbols.iter().any(|s| s == benchmark_sym) {
+        symbols.push(benchmark_sym.to_string());
+    }
+
+    let min_date = entries.iter().map(|e| e.date).min().unwrap_or(20000101);
+
+    // Load OHLCV for every symbol.
+    let mut prices: HashMap<String, Vec<OHLCV>> = HashMap::new();
+    {
+        let mut provider = state.data_provider.write().await;
+        for sym_str in &symbols {
+            if !is_valid_symbol(sym_str) {
+                continue;
+            }
+            let sym = Symbol::new(sym_str.as_str());
+            if !provider.is_cached(&sym) && provider.load_symbol(&sym).await.is_err() {
+                continue; // delisted / unknown -> simply absent (engine warns)
+            }
+            if let Ok(bars) = provider.get_ohlcv(&sym, min_date, 20_991_231).await {
+                let valid: Vec<OHLCV> = bars.into_iter().filter(|b| b.is_valid()).collect();
+                if !valid.is_empty() {
+                    prices.insert(sym_str.clone(), valid);
+                }
+            }
+        }
+    }
+
+    // Master trading calendar: prefer the benchmark's dates, else union of all.
+    let calendar: Vec<i32> = match prices.get(benchmark_sym) {
+        Some(b) => b.iter().map(|x| x.date).collect(),
+        None => {
+            let mut set: std::collections::BTreeSet<i32> = std::collections::BTreeSet::new();
+            for bars in prices.values() {
+                for b in bars {
+                    set.insert(b.date);
+                }
+            }
+            set.into_iter().collect()
+        }
+    };
+
+    let benchmark_bars = prices.get(benchmark_sym).map(|v| v.as_slice());
+    run_signal_backtest(entries, &prices, &calendar, benchmark_bars, cfg)
 }
 
 // ---------------------------------------------------------------------------
