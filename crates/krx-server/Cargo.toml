@@ -33,3 +33,9 @@ thiserror = "2.0"
 krx-data = { path = "../krx-data" }
 krx-backtest-core = { path = "../krx-backtest-core" }
 krx-market = { path = "../krx-market" }
+
+[dev-dependencies]
+# Synthetic Parquet fixtures for route integration tests.
+tempfile = "3"
+arrow = "54"
+parquet = "54"
