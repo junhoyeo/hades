@@ -209,8 +209,25 @@ impl ParquetDataProvider {
         // Sort by date ascending
         bars.sort_by_key(|bar: &OHLCV| bar.date);
 
-        // Filter out invalid bars
+        // Filter out invalid bars.
+        //
+        // `is_valid()` rejects any bar with a non-positive OHLC — which is exactly
+        // what a Korean trading halt looks like in the source data (0 로 채워진 바).
+        // Dropping them silently leaves an invisible hole in the series: the backtest
+        // then values that position at 0 on those days and reports a drawdown that
+        // never happened. Count and log so the hole is at least visible.
+        let total = bars.len();
         let valid_bars: Vec<OHLCV> = bars.into_iter().filter(|bar| bar.is_valid()).collect();
+        let dropped = total - valid_bars.len();
+        if dropped > 0 {
+            tracing::warn!(
+                "{}: dropped {}/{} invalid OHLCV bars (거래정지·데이터 갭 추정) — \
+                 시계열에 구멍이 남는다",
+                symbol.as_str(),
+                dropped,
+                total
+            );
+        }
 
         self.cache.insert(symbol.clone(), valid_bars);
         Ok(())

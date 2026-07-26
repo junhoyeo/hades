@@ -57,7 +57,22 @@ impl BacktestService {
 
         self.send_progress(&job_id, "running", 0.1, "Loading OHLCV data...");
 
-        let all_data = match self.load_all_data(&req.market).await {
+        let (start_date, end_date) = match Self::resolve_window(&req) {
+            Ok(w) => w,
+            Err(e) => {
+                self.send_progress(&job_id, "failed", 0.0, &e);
+                let _ = sqlx::query(
+                    "UPDATE backtest_jobs SET status = 'failed', error_message = ? WHERE id = ?",
+                )
+                .bind(&e)
+                .bind(&job_id)
+                .execute(&self.db)
+                .await;
+                return;
+            }
+        };
+
+        let all_data = match self.load_all_data(&req.market, start_date, end_date).await {
             Ok(data) => data,
             Err(e) => {
                 self.send_progress(
@@ -319,7 +334,44 @@ impl BacktestService {
         );
     }
 
-    async fn load_all_data(&self, market: &str) -> Result<HashMap<String, Vec<OHLCV>>, String> {
+    /// Default backtest window start (YYYYMMDD) when the request omits one.
+    const DEFAULT_START_DATE: i32 = 20240101;
+
+    /// Resolves the data window for a request.
+    ///
+    /// The end date defaults to **today in KST**, not a hardcoded year-end. The old
+    /// hardcoded `20251231` meant every backtest silently dropped anything newer,
+    /// and `BacktestRequest` had no date fields so the caller could not tell.
+    fn resolve_window(req: &BacktestRequest) -> Result<(i32, i32), String> {
+        let start = req.start_date.unwrap_or(Self::DEFAULT_START_DATE);
+        let end = req.end_date.unwrap_or_else(Self::today_kst_yyyymmdd);
+        if start > end {
+            return Err(format!(
+                "start_date {} is after end_date {}",
+                start, end
+            ));
+        }
+        Ok((start, end))
+    }
+
+    /// Today in KST as YYYYMMDD. The KRX trading day is a KST calendar day, so a
+    /// UTC "today" would roll over 9 hours late and miss the current session.
+    fn today_kst_yyyymmdd() -> i32 {
+        let kst = chrono::FixedOffset::east_opt(9 * 3600).expect("valid KST offset");
+        chrono::Utc::now()
+            .with_timezone(&kst)
+            .format("%Y%m%d")
+            .to_string()
+            .parse()
+            .expect("YYYYMMDD always parses as i32")
+    }
+
+    async fn load_all_data(
+        &self,
+        market: &str,
+        start_date: i32,
+        end_date: i32,
+    ) -> Result<HashMap<String, Vec<OHLCV>>, String> {
         let mut all_data = HashMap::new();
         let mut provider = self.data_provider.write().await;
 
@@ -339,16 +391,18 @@ impl BacktestService {
 
         let total_symbols = symbols_to_load.len();
         tracing::info!(
-            "Loading {} symbols for market filter: {}",
+            "Loading {} symbols for market filter: {} (window {}..={})",
             total_symbols,
-            market
+            market,
+            start_date,
+            end_date
         );
 
         for (symbol, _name) in symbols_to_load {
             let sym = Symbol::new(&symbol);
 
             if provider.load_symbol(&sym).await.is_ok()
-                && let Ok(bars) = provider.get_ohlcv(&sym, 20240101, 20251231).await
+                && let Ok(bars) = provider.get_ohlcv(&sym, start_date, end_date).await
                 && !bars.is_empty()
             {
                 all_data.insert(symbol, bars);
@@ -1015,6 +1069,62 @@ impl BacktestService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn req_with_dates(start: Option<i32>, end: Option<i32>) -> BacktestRequest {
+        BacktestRequest {
+            market: "all".to_string(),
+            filter_preset: "moderate".to_string(),
+            rotation: "monthly".to_string(),
+            selection: "momentum".to_string(),
+            entry: "day1".to_string(),
+            custom_filter: None,
+            selection_config: None,
+            start_date: start,
+            end_date: end,
+        }
+    }
+
+    /// 요청에 날짜가 없으면 끝은 **오늘**이어야 한다.
+    ///
+    /// 예전엔 `20251231` 이 하드코딩돼 있어서, 해가 바뀐 뒤로는 대시보드 백테스트가
+    /// 최신 데이터를 통째로 빼고 돌았고 요청 구조체에 날짜 필드도 없어 호출자가
+    /// 알 방법이 없었다. 이 테스트는 "고정 연말"로 되돌아가는 걸 막는다.
+    #[test]
+    fn window_default_end_is_today_not_a_frozen_date() {
+        let (start, end) = BacktestService::resolve_window(&req_with_dates(None, None)).unwrap();
+        assert_eq!(start, BacktestService::DEFAULT_START_DATE);
+        assert_eq!(end, BacktestService::today_kst_yyyymmdd());
+        assert!(
+            end > 20251231,
+            "기본 종료일이 아직 2025 년에 묶여 있다: {}",
+            end
+        );
+    }
+
+    #[test]
+    fn window_honours_explicit_dates() {
+        let (start, end) =
+            BacktestService::resolve_window(&req_with_dates(Some(20200101), Some(20221231)))
+                .unwrap();
+        assert_eq!((start, end), (20200101, 20221231));
+    }
+
+    #[test]
+    fn window_rejects_inverted_range() {
+        let err = BacktestService::resolve_window(&req_with_dates(Some(20250101), Some(20240101)))
+            .unwrap_err();
+        assert!(err.contains("after"), "{}", err);
+    }
+
+    #[test]
+    fn today_kst_is_a_plausible_yyyymmdd() {
+        let d = BacktestService::today_kst_yyyymmdd();
+        assert!((20200101..=21001231).contains(&d), "{}", d);
+        let month = (d / 100) % 100;
+        let day = d % 100;
+        assert!((1..=12).contains(&month), "month {}", month);
+        assert!((1..=31).contains(&day), "day {}", day);
+    }
 
     #[test]
     fn test_calculate_metrics_empty() {
