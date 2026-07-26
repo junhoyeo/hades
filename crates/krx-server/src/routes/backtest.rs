@@ -231,6 +231,21 @@ pub struct BacktestRequest {
 
     #[serde(default)]
     pub selection_config: Option<SelectionConfig>,
+
+    /// Backtest data window (YYYYMMDD). Both optional.
+    ///
+    /// The loaded window *is* the backtest period — `build_config` sets no dates
+    /// of its own. Before these existed the window was hardcoded to
+    /// `20240101..=20251231`, so every request silently excluded anything after
+    /// 2025 and the caller had no way to say otherwise.
+    ///
+    /// Defaults: `start_date` = 20240101 (unchanged), `end_date` = **today (KST)**
+    /// rather than a frozen date, so new data is included as it arrives.
+    #[serde(default)]
+    pub start_date: Option<i32>,
+
+    #[serde(default)]
+    pub end_date: Option<i32>,
 }
 
 #[derive(Debug, Serialize)]
